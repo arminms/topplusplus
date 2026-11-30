@@ -33,8 +33,8 @@ int main()
     const auto gpus = hwinfo::gpus();
     const auto disks = hwinfo::disks();
     const auto networks = hwinfo::network_interfaces();
-    double fps = 0.0, target_fps = 60.0;
-    monitor monitors(static_cast<std::size_t>(target_fps));
+    double fps = 0.0, target_fps = 6.0;
+    monitor monitors;
     auto screen = App::Fullscreen();
 
     scroll_state cpu_scroll;
@@ -159,11 +159,10 @@ int main()
             ,   monitors.process_cpu_history()
             ,   monitors.process_ram_history()
             );
-            constexpr int header_lines = 3; // Top border, header, and separator.
             return vbox
             (   {   std::move(process_plot)
                 ,   prc_table
-                    | scroll_view(prc_scroll, true, header_lines)
+                    | scroll_view(prc_scroll, true, detail::prc_header_lines)
                     | flex
                 }
             ) | flex;
@@ -353,7 +352,7 @@ int main()
     Loop loop(&screen, scrollable);
     auto fps_window_start = std::chrono::steady_clock::now();
     int frames_since_update = 0;
-    int wait_time_ms = 1000 / target_fps; // Targeting 60 FPS
+    int wait_time_ms = 1000 / target_fps;
     while (!loop.HasQuitted())
     {   // Update the state of the application.
         monitors.tick();
@@ -376,7 +375,7 @@ int main()
                 wait_time_ms--;
             else if (fps > target_fps)
                 wait_time_ms++;
-            wait_time_ms = std::clamp<int>(wait_time_ms, 1, 50);
+            wait_time_ms = std::clamp<int>(wait_time_ms, 1, 1000);
         }
 
         // Sleep for a short duration to control the frame rate.

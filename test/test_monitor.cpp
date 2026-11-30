@@ -8,6 +8,9 @@
 
 #include "monitor.hpp"
 
+using namespace std::chrono_literals;
+constexpr monitor::clock::time_point start{};
+
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -15,7 +18,7 @@
 #endif
 
 TEST_CASE("Monitor samples processes on its refresh cycle")
-{   monitor monitors{1};
+{   monitor monitors{start};
 #ifdef _WIN32
     const auto pid = static_cast<uint32_t>(GetCurrentProcessId());
 #else
@@ -28,9 +31,9 @@ TEST_CASE("Monitor samples processes on its refresh cycle")
     const auto& initial = monitors().processes;
     REQUIRE(find_self(initial) != initial.end());
     const auto generation = monitors.snapshot_generation();
-    monitors.tick();
+    monitors.tick(start + 500ms);
     REQUIRE(monitors.snapshot_generation() == generation);
-    monitors.tick();
+    monitors.tick(start + 1s);
     REQUIRE(monitors.snapshot_generation() == generation + 1);
     const auto& refreshed = monitors().processes;
     REQUIRE(find_self(refreshed) != refreshed.end());
@@ -40,7 +43,7 @@ TEST_CASE("Monitor samples processes on its refresh cycle")
 }
 
 TEST_CASE("Monitor captures CPU load and frequencies")
-{   monitor monitors{2};
+{   monitor monitors{start};
     const auto& snapshot = monitors();
 
     REQUIRE((snapshot.cpu.has_value() || snapshot.cpu.error().code() != std::error_code{}));
@@ -55,9 +58,7 @@ TEST_CASE("Monitor captures CPU load and frequencies")
         }
     }
 
-    monitors.tick();
-    monitors.tick();
-    monitors.tick();
+    monitors.tick(start + 1s);
 
     REQUIRE(&monitors() == &snapshot);
     REQUIRE((snapshot.cpu.has_value() || snapshot.cpu.error().code() != std::error_code{}));
@@ -65,7 +66,7 @@ TEST_CASE("Monitor captures CPU load and frequencies")
 }
 
 TEST_CASE("Monitor saves per-thread CPU load history")
-{   monitor monitors{0};
+{   monitor monitors{start};
     const auto& snapshot = monitors();
 
     if (!snapshot.cpu)
@@ -78,8 +79,8 @@ TEST_CASE("Monitor saves per-thread CPU load history")
         for (const auto& history : monitors.cpu_history())
             REQUIRE(history.size() == 1);
 
-        monitors.tick();
-        monitors.tick();
+        monitors.tick(start + 1s);
+        monitors.tick(start + 2s);
         for (std::size_t i = 0; i < threads; ++i)
         {   const auto& history = monitors.cpu_history()[i];
             REQUIRE(history.size() == 3);
@@ -91,17 +92,17 @@ TEST_CASE("Monitor saves per-thread CPU load history")
 }
 
 TEST_CASE("Monitor saves per-GPU status history")
-{   monitor monitors{2};
+{   monitor monitors{start};
     REQUIRE(monitors.gpu_history().size() == monitors().gpus.size());
     for (const auto& history : monitors.gpu_history())
         REQUIRE(history.size() == 1);
 
-    monitors.tick();
-    monitors.tick();
+    monitors.tick(start + 300ms);
+    monitors.tick(start + 600ms);
     for (const auto& history : monitors.gpu_history())
         REQUIRE(history.size() == 1);
 
-    monitors.tick();
+    monitors.tick(start + 1s);
     REQUIRE(monitors.gpu_history().size() == monitors().gpus.size());
     for (std::size_t i = 0; i < monitors.gpu_history().size(); ++i)
     {   const auto& history = monitors.gpu_history()[i];
@@ -111,7 +112,7 @@ TEST_CASE("Monitor saves per-GPU status history")
 }
 
 TEST_CASE("Monitor captures memory usage")
-{   monitor monitors{2};
+{   monitor monitors{start};
     const auto& memory = monitors().memory;
 
     REQUIRE((memory.has_value() || memory.error().code() != std::error_code{}));
@@ -122,7 +123,7 @@ TEST_CASE("Monitor captures memory usage")
 }
 
 TEST_CASE("Monitor captures physical memory information")
-{   monitor monitors{2};
+{   monitor monitors{start};
     const auto& memory = monitors.memory_info();
 
     REQUIRE((memory.has_value() || memory.error().code() != std::error_code{}));
@@ -136,14 +137,14 @@ TEST_CASE("Monitor captures physical memory information")
 }
 
 TEST_CASE("Monitor saves memory usage history")
-{   monitor monitors{2};
+{   monitor monitors{start};
     REQUIRE(monitors.memory_history().size() == 1);
 
-    monitors.tick();
-    monitors.tick();
+    monitors.tick(start + 300ms);
+    monitors.tick(start + 600ms);
     REQUIRE(monitors.memory_history().size() == 1);
 
-    monitors.tick();
+    monitors.tick(start + 1s);
     const auto& history = monitors.memory_history();
     REQUIRE(history.size() == 2);
     REQUIRE(history[1].has_value() == monitors().memory.has_value());
@@ -152,20 +153,20 @@ TEST_CASE("Monitor saves memory usage history")
 }
 
 TEST_CASE("Monitor memory history is capped at the buffer capacity")
-{   monitor monitors{0};
-    for (int i = 0; i < 100; ++i)
-        monitors.tick();
+{   monitor monitors{start};
+    for (int i = 1; i <= 100; ++i)
+        monitors.tick(start + std::chrono::seconds{i});
 
     REQUIRE(monitors.memory_history().full());
     REQUIRE(monitors.memory_history().size() == monitors.memory_history().capacity());
 }
 
-TEST_CASE("Monitor history does not grow before the tick threshold")
-{   monitor monitors{5};
+TEST_CASE("Monitor history does not grow before one second")
+{   monitor monitors{start};
     const auto before = monitors.cpu_history();
 
-    monitors.tick();
-    monitors.tick();
+    monitors.tick(start + 200ms);
+    monitors.tick(start + 999ms);
 
     REQUIRE(monitors.cpu_history().size() == before.size());
     for (std::size_t i = 0; i < before.size(); ++i)
@@ -173,12 +174,66 @@ TEST_CASE("Monitor history does not grow before the tick threshold")
 }
 
 TEST_CASE("Monitor history is capped at the buffer capacity")
-{   monitor monitors{0};
-    for (int i = 0; i < 100; ++i)
-        monitors.tick();
+{   monitor monitors{start};
+    for (int i = 1; i <= 100; ++i)
+        monitors.tick(start + std::chrono::seconds{i});
 
     for (const auto& history : monitors.cpu_history())
     {   REQUIRE(history.size() == history.capacity());
         REQUIRE(history.full());
+    }
+}
+
+TEST_CASE("Monitor records one minute independently of frame rate")
+{   monitor monitors{start};
+#ifdef _WIN32
+    const auto pid = static_cast<uint32_t>(GetCurrentProcessId());
+#else
+    const auto pid = static_cast<uint32_t>(getpid());
+#endif
+    monitors.select_process(pid);
+    REQUIRE(monitors.selected_process_pid() == pid);
+    for (int frame = 1; frame <= 30 * 60; ++frame)
+        monitors.tick(start + std::chrono::nanoseconds{frame * 1'000'000'000LL / 60});
+    REQUIRE(monitors.snapshot_generation() == 30);
+    REQUIRE(monitors.memory_history().size() == 31);
+    for (int frame = 1; frame <= 35 * 6; ++frame)
+        monitors.tick(start + 30s + std::chrono::nanoseconds{frame * 1'000'000'000LL / 6});
+
+    REQUIRE(monitors.snapshot_generation() == 65);
+    REQUIRE(monitors.cpu_total_history().size() == 64);
+    REQUIRE(monitors.memory_history().size() == 64);
+    for (const auto& history : monitors.cpu_history())
+        REQUIRE(history.size() == 64);
+    for (const auto& history : monitors.gpu_history())
+        REQUIRE(history.size() == 64);
+    REQUIRE(monitors.selected_process_pid() == pid);
+    REQUIRE(monitors.process_cpu_history().size() == 64);
+    REQUIRE(monitors.process_ram_history().size() == 64);
+}
+
+TEST_CASE("Monitor keeps its sampling schedule despite late frames")
+{   monitor monitors{start};
+    monitors.tick(start + 1100ms);
+    monitors.tick(start + 1999ms);
+    REQUIRE(monitors.snapshot_generation() == 1);
+    monitors.tick(start + 2100ms);
+    REQUIRE(monitors.snapshot_generation() == 2);
+}
+
+TEST_CASE("Monitor discards stale history after missed intervals")
+{   monitor monitors{start};
+    monitors.tick(start + 1s);
+    monitors.tick(start + 4s);
+    REQUIRE(monitors.snapshot_generation() == 2);
+    REQUIRE(monitors.cpu_total_history().size() == 1);
+    REQUIRE(monitors.memory_history().size() == 1);
+    for (const auto& history : monitors.cpu_history())
+        REQUIRE(history.size() == 1);
+    for (const auto& history : monitors.gpu_history())
+        REQUIRE(history.size() == 1);
+    if (monitors.selected_process_pid())
+    {   REQUIRE(monitors.process_cpu_history().size() == 1);
+        REQUIRE(monitors.process_ram_history().size() == 1);
     }
 }
