@@ -67,7 +67,7 @@ TEST_CASE("Monitor records process CPU history in both scaling modes")
     REQUIRE(monitors.process_system_cpu_history().size() == 1);
 }
 
-TEST_CASE("Monitor records process GPU history next to CPU history")
+TEST_CASE("Monitor records process GPU history for each GPU")
 {   monitor monitors{start};
     monitors.select_process(static_cast<uint32_t>
 #ifdef _WIN32
@@ -77,21 +77,30 @@ TEST_CASE("Monitor records process GPU history next to CPU history")
 #endif
     );
     monitors.tick(start + 1s);
-    const auto& gpu = monitors.process_gpu_history();
-    const auto& vram = monitors.process_vram_history();
-    REQUIRE(gpu.size() == monitors.process_cpu_history().size());
-    REQUIRE(vram.size() == gpu.size());
-    for (std::size_t i = 0; i < gpu.size(); ++i)
-    {   REQUIRE(gpu[i].has_value());
-        REQUIRE(*gpu[i] >= 0.0);
-        REQUIRE(*gpu[i] <= 1.0);
-        // Without any known GPU memory there is no share to report
-        if (monitors.gpu_memory_total() == 0)
-            REQUIRE_FALSE(vram[i].has_value());
+    for (std::size_t i = 0; i < monitors.gpu_count(); ++i)
+    {   const auto& gpu = monitors.process_gpu_history(i);
+        const auto& vram = monitors.process_vram_history(i);
+        REQUIRE(gpu.size() == monitors.process_cpu_history().size());
+        REQUIRE(vram.size() == gpu.size());
+        for (std::size_t k = 0; k < gpu.size(); ++k)
+        {   REQUIRE(gpu[k].has_value());
+            REQUIRE(*gpu[k] >= 0.0);
+            REQUIRE(*gpu[k] <= 1.0);
+            // Without any known GPU memory there is no share to report
+            if (monitors.gpu_memory_total(i) == 0)
+                REQUIRE_FALSE(vram[k].has_value());
+        }
     }
+    // This test process uses no GPU, so there is nothing to plot for it
+    for (const auto& use : monitors.selected_process_gpus())
+        REQUIRE(use.gpu < monitors.gpu_count());
+    REQUIRE(monitors.process_gpu_history(monitors.gpu_count()).empty());
+    REQUIRE(monitors.process_vram_history(monitors.gpu_count()).empty());
     monitors.tick(start + 4s);
-    REQUIRE(monitors.process_gpu_history().size() == 1);
-    REQUIRE(monitors.process_vram_history().size() == 1);
+    for (std::size_t i = 0; i < monitors.gpu_count(); ++i)
+    {   REQUIRE(monitors.process_gpu_history(i).size() == 1);
+        REQUIRE(monitors.process_vram_history(i).size() == 1);
+    }
 }
 
 TEST_CASE("Monitor captures CPU load and frequencies")

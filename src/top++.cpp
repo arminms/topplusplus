@@ -143,8 +143,6 @@ int main()
             }
             std::optional<double> process_cpu;
             std::optional<double> process_ram;
-            std::optional<double> process_gpu;
-            std::optional<double> process_vram;
             if (prc_sort.selected_pid)
             {   for (const auto& process : monitors().processes)
                 {   if (process.pid != *prc_sort.selected_pid)
@@ -157,33 +155,36 @@ int main()
                         && monitors().memory->total.value > 0)
                         process_ram = static_cast<double>(process.memory_bytes)
                             / static_cast<double>(monitors().memory->total.value);
-                    process_gpu = process.gpu.percent / 100.0;
-                    process_vram = sysproc::process_vram_load
-                    (   process.gpu.vram_bytes, monitors.gpu_memory_total()
-                    );
                     break;
                 }
             }
-            auto process_plot = detail::process_usage_plot
-            (   monitors.selected_process_pid()
-            ,   process_cpu
-            ,   process_ram
-            ,   prc_sort.per_core ? monitors.process_system_cpu_history()
-                                 : monitors.process_cpu_history()
-            ,   monitors.process_ram_history()
-            ) | flex;
-            Elements plots{std::move(process_plot)};
-            if (has_gpus)
+            Elements plots;
+            plots.push_back
+            (   detail::process_usage_plot
+                (   monitors.selected_process_pid()
+                ,   process_cpu
+                ,   process_ram
+                ,   prc_sort.per_core ? monitors.process_system_cpu_history()
+                                     : monitors.process_cpu_history()
+                ,   monitors.process_ram_history()
+                )
+            );
+            // One plot for every GPU that the process uses
+            for (const auto& use : monitors.selected_process_gpus())
                 plots.push_back
                 (   detail::process_gpu_plot
-                    (   process_gpu
-                    ,   process_vram
-                    ,   monitors.process_gpu_history()
-                    ,   monitors.process_vram_history()
-                    ) | flex
+                    (   monitors.selected_process_pid()
+                    ,   monitors.gpu_count() > 1
+                        ?   std::optional<std::size_t>(use.gpu)
+                        :   std::nullopt
+                    ,   use.load
+                    ,   use.vram
+                    ,   monitors.process_gpu_history(use.gpu)
+                    ,   monitors.process_vram_history(use.gpu)
+                    )
                 );
             return vbox
-            (   {   hbox(std::move(plots))
+            (   {   detail::process_plot_grid(std::move(plots), screen.dimx())
                 ,   prc_table
                     | scroll_view(prc_scroll, true, detail::prc_header_lines)
                     | flex

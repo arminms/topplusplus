@@ -81,7 +81,7 @@ public:
             for (const auto& [pid, bytes] : memory)
             {   auto& usage = out.processes[pid];
                 usage.active = true;
-                usage.vram_bytes += bytes;
+                add_device_vram(usage, state.id, bytes);
             }
             read_utilization(state, out);
         }
@@ -189,7 +189,7 @@ private:
         for (const auto& [pid, sum] : sums)
         {   auto& usage = out.processes[pid];
             usage.active = true;
-            usage.percent = std::max(usage.percent, sum.first / sum.second);
+            set_device_percent(usage, state.id, sum.first / sum.second);
         }
     }
 
@@ -261,6 +261,13 @@ drm_client parse_drm_fdinfo(std::istream& input)
             client.device = std::string(trim(value));
         else if (key == "drm-client-id")
             client.id = std::string(trim(value));
+        // amdgpu kernels before the DRM core printed drm-driver only have
+        // pasid, which is as unique per open file as a client id
+        else if (key == "pasid")
+        {   client.valid = true;
+            if (client.id.empty())
+                client.id = "pasid" + std::string(trim(value));
+        }
         else if (key.starts_with("drm-resident-"))
         {   if (const auto bytes = parse_drm_number(value, true))
                 client.resident[std::string(key.substr(13))] = *bytes;
@@ -339,9 +346,10 @@ void collect_drm_usage
     }
     closedir(dir);
 
+    std::unordered_map<std::string, uint64_t> vram;
     for (const auto& [key, client] : clients)
     {   usage.active = true;
-        usage.vram_bytes += drm_vram_bytes(client);
+        vram[client.device] += drm_vram_bytes(client);
         for (const auto& [name, ns] : client.engine_ns)
         {   const auto capacity = client.engine_capacity.find(name);
             const double engines
@@ -357,10 +365,139 @@ void collect_drm_usage
             if (existing != usage.engines.end())
                 existing->seconds += seconds;
             else
-                usage.engines.push_back({id, seconds});
+                usage.engines.push_back({id, seconds, client.device});
         }
     }
+    for (const auto& [device, bytes] : vram)
+        add_device_vram(usage, device, bytes);
 }
+
+// AMD compute workloads (ROCm/HIP) are managed by the KFD driver, which reports
+// what they use per process in sysfs; the DRM clients of such a process show
+// little or nothing. Everything here is world-readable, so it also covers the
+// processes of other users, which fdinfo does not.
+//
+//   <root>/topology/nodes/<n>/{gpu_id,properties}     the GPUs of the system
+//   <root>/proc/<pid>/vram_<gpu_id>                   VRAM in bytes
+//   <root>/proc/<pid>/stats_<gpu_id>/cu_occupancy     compute units busy now
+class kfd_sampler
+{
+public:
+    explicit kfd_sampler(std::filesystem::path root = "/sys/class/kfd/kfd")
+    :   root_(std::move(root))
+    {}
+
+    void sample(gpu_snapshot& out)
+    {   namespace fs = std::filesystem;
+        if (nodes_.empty())
+            scan_topology();
+        if (nodes_.empty())
+            return;
+
+        std::error_code ec;
+        for
+        (   fs::directory_iterator it(root_ / "proc", ec), end
+        ;   !ec && it != end
+        ;   it.increment(ec)
+        )
+        {   const auto name = it->path().filename().string();
+            uint32_t pid = 0;
+            const auto [last, error] = std::from_chars
+            (   name.data(), name.data() + name.size(), pid
+            );
+            if (error != std::errc{} || last != name.data() + name.size())
+                continue;
+            sample_process(it->path(), out.processes[pid]);
+        }
+    }
+
+private:
+    struct node
+    {   std::string id;                   // gpu_id: names the files of a process
+        std::string device;               // PCI address, as in DRM fdinfo
+        uint64_t compute_units = 0;
+    };
+
+    template <typename Number>
+    static std::optional<Number> read_number(const std::filesystem::path& path)
+    {   std::ifstream file(path);
+        Number value{};
+        if (file >> value)
+            return value;
+        return std::nullopt;
+    }
+
+    void scan_topology()
+    {   namespace fs = std::filesystem;
+        std::error_code ec;
+        for
+        (   fs::directory_iterator it(root_ / "topology" / "nodes", ec), end
+        ;   !ec && it != end
+        ;   it.increment(ec)
+        )
+        {   const auto gpu_id = read_number<uint64_t>(it->path() / "gpu_id");
+            if (!gpu_id || *gpu_id == 0)    // CPU nodes have no gpu_id
+                continue;
+
+            std::unordered_map<std::string, uint64_t> properties;
+            std::ifstream file(it->path() / "properties");
+            std::string key;
+            uint64_t value = 0;
+            while (file >> key >> value)
+                properties[key] = value;
+
+            // The same layout as the bus address that DRM reports
+            const auto location = properties["location_id"];
+            node state;
+            state.id = std::to_string(*gpu_id);
+            state.device = std::format
+            (   "{:04x}:{:02x}:{:02x}.{}"
+            ,   properties["domain"], (location >> 8) & 0xff
+            ,   (location >> 3) & 0x1f, location & 0x7
+            );
+            if (properties["simd_per_cu"] > 0)
+                state.compute_units = properties["simd_count"] / properties["simd_per_cu"];
+            nodes_.push_back(std::move(state));
+        }
+    }
+
+    void sample_process(const std::filesystem::path& dir, gpu_usage& usage) const
+    {   // A GPU can be split into several nodes (partition modes)
+        struct device_load
+        {   uint64_t vram = 0;
+            uint64_t occupied = 0;
+            uint64_t total = 0;
+        };
+        std::unordered_map<std::string, device_load> devices;
+        for (const auto& node : nodes_)
+        {   const auto vram = read_number<uint64_t>(dir / ("vram_" + node.id));
+            if (!vram) continue;            // This process does not use the node
+            auto& load = devices[node.device];
+            load.vram += *vram;
+            const auto occupied = read_number<int64_t>
+            (   dir / ("stats_" + node.id) / "cu_occupancy"
+            );
+            if (occupied && node.compute_units > 0)
+            {   load.occupied += static_cast<uint64_t>(std::max<int64_t>(*occupied, 0));
+                load.total += node.compute_units;
+            }
+        }
+
+        usage.active = true;            // The process has a compute context
+        for (const auto& [device, load] : devices)
+        {   add_device_vram(usage, device, load.vram);
+            if (load.total > 0)
+                set_device_percent
+                (   usage, device
+                ,   100.0 * static_cast<double>(load.occupied)
+                    / static_cast<double>(load.total)
+                );
+        }
+    }
+
+    std::filesystem::path root_;
+    std::vector<node> nodes_;
+};
 
 class gpu_sampler
 {
@@ -368,11 +505,13 @@ public:
     gpu_snapshot sample()
     {   gpu_snapshot snapshot;
         nvml_.sample(snapshot);
+        kfd_.sample(snapshot);
         return snapshot;
     }
 
 private:
     nvml_sampler nvml_;
+    kfd_sampler kfd_;
 };
 
 inline
