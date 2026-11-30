@@ -569,7 +569,7 @@ inline ftxui::Element prc_content
 
     auto table = Table(std::move(rows));
     table.SelectAll().SeparatorVertical(EMPTY);
-    table.SelectRow(0).Decorate(bold);
+    table.SelectRow(0).Decorate(ftxui::bold);
     table.SelectAll().DecorateCells
     (   [](Element cell)
         {   return hbox({text(" "), std::move(cell) | xflex_grow})

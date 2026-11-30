@@ -196,7 +196,7 @@ ftxui::Elements plot_socket
             ,   cpu.socket, core_count_string(cpu), window
             )
         )
-    |   bold
+    |   ftxui::bold
     ,   cell_grid(screen, cells)
     );
 }

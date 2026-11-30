@@ -174,7 +174,7 @@ ftxui::Elements socket_content
     return detail::socket_box
     (   hbox
         (   {   text(std::format("Socket {} - ", cpu.socket))
-            |   bold
+            |   ftxui::bold
             ,   text(detail::core_count_string(cpu))
             |   dim
             }

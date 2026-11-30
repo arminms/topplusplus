@@ -252,7 +252,7 @@ inline ftxui::Component sys_content
     {   CheckboxOption option;
         option.transform = [i, last = labels.size() - 1](EntryState entry)
         {   auto label = text(entry.label);
-            if (entry.active) label |= bold;
+            if (entry.active) label |= ftxui::bold;
             if (entry.focused) label |= inverted;
             return hbox
             (   {   text(i ? (i == last ? "└── " : "├── ") : "")
