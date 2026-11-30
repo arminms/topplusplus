@@ -214,6 +214,8 @@ enum class prc_column
 {   pid, user, state, threads, cpu, memory, time, read, write, command, count
 };
 
+inline constexpr int prc_header_lines = 1;
+
 struct prc_sort_state
 {   std::optional<prc_column> column;
     bool descending = true;
@@ -238,8 +240,7 @@ inline bool prc_row_click
     if (mouse.button != Mouse::Left || mouse.motion != Mouse::Pressed
         || !scroll.view.Contain(mouse.x, mouse.y))
         return false;
-    constexpr int header_lines = 3;
-    const int first_row_y = scroll.view.y_min + header_lines;
+    const int first_row_y = scroll.view.y_min + prc_header_lines;
     if (mouse.y < first_row_y)
         return false;
     const std::size_t row_index
@@ -284,7 +285,7 @@ inline bool prc_sort_click
     const auto& mouse = event.mouse();
     if (mouse.button != Mouse::Left || mouse.motion != Mouse::Pressed
         || !scroll.view.Contain(mouse.x, mouse.y)
-        || mouse.y != scroll.view.y_min + 1)
+        || mouse.y != scroll.view.y_min)
         return false;
     for (const auto column : sort.visible)
     {   const auto& box = sort.headers[static_cast<std::size_t>(column)];
@@ -421,7 +422,7 @@ inline ftxui::Element prc_content
     for (const auto& entry : ordered)
         rows.push_back(make_row(&entry));
 
-    int fixed_width = 2 * static_cast<int>(column_widths.size()) + 3;
+    int fixed_width = 2 * static_cast<int>(column_widths.size()) + 1;
     for (const auto column_width : column_widths)
         fixed_width += column_width;
     const int command_width = std::max(1, width - fixed_width);
@@ -434,8 +435,6 @@ inline ftxui::Element prc_content
 
     auto table = Table(std::move(rows));
     table.SelectAll().SeparatorVertical(EMPTY);
-    table.SelectRow(0).BorderBottom(LIGHT, dim);
-    table.SelectAll().Border(LIGHT, dim);
     table.SelectRow(0).Decorate(bold);
     table.SelectAll().DecorateCells
     (   [](Element cell)
@@ -444,6 +443,16 @@ inline ftxui::Element prc_content
         }
     );
     table.SelectColumn(-1).DecorateCells(xflex);
+    const auto header_background = bgcolor(Color::RGB(16, 17, 26));
+    table.SelectRow(0).DecorateCells(header_background);
+    table.SelectRow(0).DecorateSeparatorVertical(header_background);
+    const auto stripe = bgcolor(Color::RGB(24, 25, 38));
+    for (std::size_t i = 2; i <= ordered.size(); i += 2)
+        if (!sort || sort->selected_pid != ordered[i - 1].process->pid)
+        {   auto row = table.SelectRow(static_cast<int>(i));
+            row.DecorateCells(stripe);
+            row.DecorateSeparatorVertical(stripe);
+        }
     if (sort && sort->selected_pid)
         for (std::size_t i = 0; i < ordered.size(); ++i)
             if (ordered[i].process->pid == *sort->selected_pid)

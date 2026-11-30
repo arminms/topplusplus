@@ -144,11 +144,11 @@ TEST_CASE("Process table handles empty snapshots and scrolling")
     }
     scroll_state scroll;
     auto draw = [&]
-    {   return render(detail::prc_content(processes, 80) | scroll_view(scroll, true, 3), 80, 5);
+    {   return render(detail::prc_content(processes, 80) | scroll_view(scroll, true, detail::prc_header_lines), 80, 5);
     };
     REQUIRE(draw().find("worker1") != std::string::npos);
     REQUIRE(scroll.max_offset > 0);
-    REQUIRE(scroll.view_height == 2);
+    REQUIRE(scroll.view_height == 4);
     scroll.offset = scroll.max_offset;
     const auto bottom = draw();
     REQUIRE(bottom.find("PID") != std::string::npos);
@@ -171,7 +171,7 @@ TEST_CASE("Process table keeps its header aligned while scrolling")
         {   auto screen = ftxui::Screen::Create
             (   ftxui::Dimension::Fixed(width), ftxui::Dimension::Fixed(7)
             );
-            ftxui::Render(screen, detail::prc_content(processes, width) | scroll_view(scroll, true, 3));
+            ftxui::Render(screen, detail::prc_content(processes, width) | scroll_view(scroll, true, detail::prc_header_lines));
             return screen;
         };
         const auto line = [&](ftxui::Screen& screen, int y)
@@ -184,13 +184,11 @@ TEST_CASE("Process table keeps its header aligned while scrolling")
         };
         auto top = draw();
         REQUIRE(scroll.max_offset > 0);
-        const auto header = line(top, 1);
+        const auto header = line(top, 0);
         scroll.offset = scroll.max_offset;
         auto bottom = draw();
-        REQUIRE(line(bottom, 1) == header);
-        REQUIRE(line(bottom, 0) == line(top, 0));
-        REQUIRE(line(bottom, 2) == line(top, 2));
-        const auto row = line(bottom, 5);
+        REQUIRE(line(bottom, 0) == header);
+        const auto row = line(bottom, 6);
         INFO(header << "\n" << row);
         for (const auto& [label, value] : std::vector<std::pair<std::string, std::string>>
              {{"PID", "123456"}, {"CPU%", "1234.5"}})
@@ -228,52 +226,35 @@ TEST_CASE("Process table keeps large numeric values readable")
     REQUIRE(output.find("worker") != std::string::npos);
 }
 
-TEST_CASE("Process table has an outer border and a header separator")
-{   sysproc::process_info process;
-    process.pid = 123;
-    process.name = "worker";
-    const auto output = render(detail::prc_content({process}, 80), 80);
-    INFO(output);
-    const auto top = output.find("┌");
-    const auto header = output.find("PID");
-    const auto separator = output.find("├", header);
-    const auto row = output.find("worker", separator);
-    const auto bottom = output.find("└", row);
-    REQUIRE(top != std::string::npos);
-    REQUIRE(header != std::string::npos);
-    REQUIRE(separator != std::string::npos);
-    REQUIRE(row != std::string::npos);
-    REQUIRE(bottom != std::string::npos);
-    REQUIRE(top < header);
-    REQUIRE(output.find("┐", top) < header);
-    REQUIRE(output.find("┤", separator) < row);
-    REQUIRE(output.find("┘", bottom) != std::string::npos);
-}
-
-TEST_CASE("Process table has spaces instead of vertical separators")
-{   sysproc::process_info process;
-    process.pid = 123;
-    process.username = "alice";
-    process.name = "worker";
+TEST_CASE("Process table has a shaded header and alternating borderless rows")
+{   std::vector<sysproc::process_info> processes(3);
+    for (std::size_t i = 0; i < processes.size(); ++i)
+    {   processes[i].pid = static_cast<uint32_t>(i + 1);
+        processes[i].username = "alice";
+        processes[i].name = "worker";
+    }
     auto screen = ftxui::Screen::Create
     (   ftxui::Dimension::Fixed(80), ftxui::Dimension::Fixed(5)
     );
-    ftxui::Render(screen, detail::prc_content({process}, 80));
-    for (int x = 1; x < 79; ++x)
-    {   REQUIRE(screen.PixelAt(x, 0).character == "─");
-        REQUIRE(screen.PixelAt(x, 2).character == "─");
-        REQUIRE(screen.PixelAt(x, 4).character == "─");
-        REQUIRE(screen.PixelAt(x, 1).character != "│");
-        REQUIRE(screen.PixelAt(x, 3).character != "│");
+    ftxui::Render(screen, detail::prc_content(processes, 80));
+    const auto stripe = ftxui::Color::RGB(24, 25, 38);
+    const auto header_background = ftxui::Color::RGB(16, 17, 26);
+    for (int x = 0; x < 80; ++x)
+    {   REQUIRE(screen.PixelAt(x, 0).background_color == header_background);
+        REQUIRE(screen.PixelAt(x, 1).background_color != stripe);
+        REQUIRE(screen.PixelAt(x, 2).background_color == stripe);
+        REQUIRE(screen.PixelAt(x, 3).background_color != stripe);
+        for (int y = 0; y < 4; ++y)
+        {   REQUIRE(screen.PixelAt(x, y).character != "│");
+            REQUIRE(screen.PixelAt(x, y).character != "─");
+        }
     }
-    REQUIRE(screen.PixelAt(0, 3).character == "│");
-    REQUIRE(screen.PixelAt(79, 3).character == "│");
     std::string row;
     for (int x = 0; x < screen.dimx(); ++x)
-    {   const auto& character = screen.PixelAt(x, 3).character;
+    {   const auto& character = screen.PixelAt(x, 1).character;
         row += character.empty() ? " " : character;
     }
-    REQUIRE(row.find("123  alice") != std::string::npos);
+    REQUIRE(row.find("1  alice") != std::string::npos);
 }
 
 TEST_CASE("Process selection highlights the entire row")
@@ -291,7 +272,7 @@ TEST_CASE("Process selection highlights the entire row")
         );
         ftxui::Render
         (   screen, detail::prc_content(processes, 80, 0, &sort)
-                    | scroll_view(scroll, true, 3)
+                    | scroll_view(scroll, true, detail::prc_header_lines)
         );
         return screen;
     };
@@ -300,23 +281,49 @@ TEST_CASE("Process selection highlights the entire row")
     mouse.button = ftxui::Mouse::Left;
     mouse.motion = ftxui::Mouse::Pressed;
     mouse.x = 10;
-    mouse.y = scroll.view.y_min + 4;
+    mouse.y = scroll.view.y_min + 2;
     REQUIRE(detail::prc_row_click(ftxui::Event::Mouse("", mouse), scroll, processes, sort));
     REQUIRE(sort.selected_pid == 2);
     screen = draw();
     const auto highlight = ftxui::Color::RGB(73, 77, 103);
-    for (int x = 1; x < 79; ++x)
+    for (int x = 0; x < 80; ++x)
     {   INFO("column " << x);
-        REQUIRE(screen.PixelAt(x, 4).background_color == highlight);
-        REQUIRE(screen.PixelAt(x, 3).background_color != highlight);
+        REQUIRE(screen.PixelAt(x, 2).background_color == highlight);
+        REQUIRE(screen.PixelAt(x, 1).background_color != highlight);
     }
     bool cpu_color_seen = false;
-    for (int x = 1; x < 79; ++x)
-        if (screen.PixelAt(x, 4).foreground_color == detail::load_color(0.5))
+    for (int x = 0; x < 80; ++x)
+        if (screen.PixelAt(x, 2).foreground_color == detail::load_color(0.5))
             cpu_color_seen = true;
     REQUIRE(cpu_color_seen);
-    REQUIRE(screen.PixelAt(0, 4).background_color != highlight);
-    REQUIRE(screen.PixelAt(79, 4).background_color != highlight);
+}
+
+TEST_CASE("Process row selection follows the scrolled and sorted table")
+{   std::vector<sysproc::process_info> processes(8);
+    for (std::size_t i = 0; i < processes.size(); ++i)
+    {   processes[i].pid = static_cast<uint32_t>(i + 1);
+        processes[i].name = "worker";
+    }
+    detail::prc_sort_state sort;
+    sort.column = detail::prc_column::pid;
+    sort.descending = true;
+    scroll_state scroll;
+    const auto draw = [&]
+    {   return render(detail::prc_content(processes, 80, 0, &sort)
+                     | scroll_view(scroll, true, detail::prc_header_lines), 80, 4);
+    };
+    draw();
+    scroll.offset = 2;
+    draw();
+    ftxui::Mouse mouse;
+    mouse.button = ftxui::Mouse::Left;
+    mouse.motion = ftxui::Mouse::Pressed;
+    mouse.x = 1;
+    mouse.y = scroll.view.y_min;
+    REQUIRE_FALSE(detail::prc_row_click(ftxui::Event::Mouse("", mouse), scroll, processes, sort));
+    mouse.y += 1;
+    REQUIRE(detail::prc_row_click(ftxui::Event::Mouse("", mouse), scroll, processes, sort));
+    REQUIRE(sort.selected_pid == 6);
 }
 
 TEST_CASE("Only selected process values and CPU values are undimmed")
@@ -341,7 +348,7 @@ TEST_CASE("Only selected process values and CPU values are undimmed")
         );
         ftxui::Render
         (   screen, detail::prc_content(processes, 160, 1000, &sort)
-                    | scroll_view(scroll, true, 3) | ftxui::color(detail::text_color)
+                    | scroll_view(scroll, true, detail::prc_header_lines) | ftxui::color(detail::text_color)
         );
         return screen;
     };
@@ -366,18 +373,18 @@ TEST_CASE("Only selected process values and CPU values are undimmed")
         REQUIRE(other_chars > 0);
     };
     auto screen = draw();
-    check_row(screen, 3, true);
-    check_row(screen, 4, false);
+    check_row(screen, 1, true);
+    check_row(screen, 2, false);
 
     ftxui::Mouse mouse;
     mouse.button = ftxui::Mouse::Left;
     mouse.motion = ftxui::Mouse::Pressed;
     mouse.x = 10;
-    mouse.y = scroll.view.y_min + 4;
+    mouse.y = scroll.view.y_min + 2;
     REQUIRE(detail::prc_row_click(ftxui::Event::Mouse("", mouse), scroll, processes, sort));
     screen = draw();
-    check_row(screen, 3, false);
-    check_row(screen, 4, true);
+    check_row(screen, 1, false);
+    check_row(screen, 2, true);
 }
 
 TEST_CASE("Process table adds left padding to every column")
@@ -406,7 +413,7 @@ TEST_CASE("Process table adds left padding to every column")
         }
         return result;
     };
-    const auto header = line(1);
+    const auto header = line(0);
     std::string output;
     for (int y = 0; y < height; ++y)
         output += line(y) + '\n';
@@ -418,7 +425,7 @@ TEST_CASE("Process table adds left padding to every column")
     REQUIRE(output.find("worker") != std::string::npos);
 }
 
-TEST_CASE("Process table lines and unselected process contents are dim")
+TEST_CASE("Process table header is bold and unselected process contents are dim")
 {   sysproc::process_info process;
     process.pid = 123;
     process.name = "worker";
@@ -426,20 +433,11 @@ TEST_CASE("Process table lines and unselected process contents are dim")
     (   ftxui::Dimension::Fixed(80), ftxui::Dimension::Fixed(10)
     );
     ftxui::Render(screen, detail::prc_content({process}, 80));
-    const std::vector<std::string> lines
-    {   "┌", "┐", "└", "┘", "│", "─", "┬", "┴", "├", "┤", "┼"
-    };
-    int line_count = 0;
     bool header_seen = false;
     bool process_seen = false;
     for (int y = 0; y < screen.dimy(); ++y)
         for (int x = 0; x < screen.dimx(); ++x)
         {   const auto& cell = screen.PixelAt(x, y);
-            if (std::find(lines.begin(), lines.end(), cell.character) != lines.end())
-            {   INFO("line at " << x << "," << y << ": " << cell.character);
-                REQUIRE(cell.dim);
-                ++line_count;
-            }
             if (cell.character == "P")
             {   REQUIRE_FALSE(cell.dim);
                 REQUIRE(cell.bold);
@@ -450,7 +448,6 @@ TEST_CASE("Process table lines and unselected process contents are dim")
                 process_seen = true;
             }
         }
-    REQUIRE(line_count > 0);
     REQUIRE(header_seen);
     REQUIRE(process_seen);
 }
@@ -469,13 +466,13 @@ TEST_CASE("Process CPU values use load colors")
     ftxui::Render(screen, detail::prc_content(processes, 80) | ftxui::color(detail::text_color));
     int cpu_end = -1;
     for (int x = 0; x < screen.dimx(); ++x)
-        if (screen.PixelAt(x, 1).character == "%")
+        if (screen.PixelAt(x, 0).character == "%")
             cpu_end = x;
     REQUIRE(cpu_end >= 0);
-    REQUIRE(screen.PixelAt(cpu_end, 1).foreground_color == detail::text_color);
+    REQUIRE(screen.PixelAt(cpu_end, 0).foreground_color == detail::text_color);
     for (std::size_t i = 0; i < loads.size(); ++i)
     {   const auto value = std::format("{:.1f}", loads[i]);
-        const int row = static_cast<int>(i) + 3;
+        const int row = static_cast<int>(i) + 1;
         int start = -1;
         for (int x = 0; x + static_cast<int>(value.size()) <= screen.dimx(); ++x)
         {   bool matches = true;
@@ -514,16 +511,16 @@ TEST_CASE("Process table fills the width by expanding the command column")
     };
     auto narrow = draw(80);
     auto wider = draw(90);
-    REQUIRE(narrow.PixelAt(79, 0).character == "┐");
-    REQUIRE(wider.PixelAt(89, 0).character == "┐");
-    for (int x = 0; x < 78; ++x)
-        REQUIRE(narrow.PixelAt(x, 1).character == wider.PixelAt(x, 1).character);
+    REQUIRE(narrow.PixelAt(79, 1).character == "x");
+    REQUIRE(wider.PixelAt(89, 1).character == "x");
+    for (int x = 0; x < 80; ++x)
+        REQUIRE(narrow.PixelAt(x, 0).character == wider.PixelAt(x, 0).character);
 
     auto wide = draw(160);
-    REQUIRE(wide.PixelAt(159, 0).character == "┐");
+    REQUIRE(wide.PixelAt(159, 1).character == "x");
     int command_characters = 0;
     for (int x = 0; x < 160; ++x)
-        if (wide.PixelAt(x, 3).character == "x")
+        if (wide.PixelAt(x, 1).character == "x")
             ++command_characters;
     REQUIRE(command_characters > 60);
 }
@@ -570,9 +567,9 @@ TEST_CASE("Process table right-aligns numeric columns at each layout width")
             }
             return result;
         };
-        const auto header = line(1);
-        const auto short_row = line(3);
-        const auto long_row = line(4);
+        const auto header = line(0);
+        const auto short_row = line(1);
+        const auto long_row = line(2);
         INFO(header << "\n" << short_row << "\n" << long_row);
         const auto check = [&](std::string_view label, std::string_view short_value,
                                std::string_view long_value)
@@ -599,7 +596,7 @@ TEST_CASE("Process table right-aligns numeric columns at each layout width")
     }
 }
 
-TEST_CASE("Process table border remains visible beside the scrollbar")
+TEST_CASE("Process table uses the available width beside the scrollbar")
 {   sysproc::process_info process;
     process.pid = 4294967295u;
     process.username = "longusername";
@@ -613,20 +610,20 @@ TEST_CASE("Process table border remains visible beside the scrollbar")
     {   auto screen = ftxui::Screen::Create
         (   ftxui::Dimension::Fixed(80), ftxui::Dimension::Fixed(5)
         );
-        ftxui::Render(screen, detail::prc_content(processes, 80) | scroll_view(scroll, true, 3));
+        ftxui::Render(screen, detail::prc_content(processes, 80) | scroll_view(scroll, true, detail::prc_header_lines));
         return screen;
     };
     auto top = draw();
-    REQUIRE(top.PixelAt(78, 0).character == "┐");
+    REQUIRE(top.PixelAt(78, 0).background_color == ftxui::Color::RGB(16, 17, 26));
     REQUIRE(scroll.max_offset > 0);
     scroll.offset = scroll.max_offset;
     auto bottom = draw();
-    REQUIRE(bottom.PixelAt(78, 4).character == "┘");
+    REQUIRE(bottom.PixelAt(78, 4).character == "x");
 
     processes.resize(1);
     auto unscrolled = draw();
     REQUIRE(scroll.max_offset == 0);
-    REQUIRE(unscrolled.PixelAt(79, 0).character == "┐");
+    REQUIRE(unscrolled.PixelAt(79, 0).background_color == ftxui::Color::RGB(16, 17, 26));
 }
 
 TEST_CASE("Process table sorts each visible column when clicked")
@@ -672,7 +669,7 @@ TEST_CASE("Process table sorts each visible column when clicked")
             (   ftxui::Dimension::Fixed(160), ftxui::Dimension::Fixed(6)
             );
             ftxui::Render(screen, detail::prc_content(processes, 160, 1000, &sort)
-                          | scroll_view(scroll, true, 3));
+                          | scroll_view(scroll, true, detail::prc_header_lines));
             return screen;
         };
         auto screen = draw();
@@ -680,7 +677,7 @@ TEST_CASE("Process table sorts each visible column when clicked")
         for (int i = 0; i + static_cast<int>(label.size()) <= 160; ++i)
         {   std::string text;
             for (std::size_t j = 0; j < label.size(); ++j)
-                text += screen.PixelAt(i + static_cast<int>(j), 1).character;
+                text += screen.PixelAt(i + static_cast<int>(j), 0).character;
             if (text == label)
             {   x = i;
                 break;
@@ -691,7 +688,7 @@ TEST_CASE("Process table sorts each visible column when clicked")
         mouse.button = ftxui::Mouse::Left;
         mouse.motion = ftxui::Mouse::Pressed;
         mouse.x = x;
-        mouse.y = scroll.view.y_min + 1;
+        mouse.y = scroll.view.y_min;
         const auto click = [&]
         {   return detail::prc_sort_click(ftxui::Event::Mouse("", mouse), scroll, sort); };
         REQUIRE(click());
@@ -719,7 +716,7 @@ TEST_CASE("Process sorting tracks headers through scrolling and snapshot updates
     scroll_state scroll;
     const auto draw = [&](int width)
     {   return render(detail::prc_content(processes, width, 1000, &sort)
-                     | scroll_view(scroll, true, 3), width, 6);
+                     | scroll_view(scroll, true, detail::prc_header_lines), width, 6);
     };
     draw(80);
     scroll.offset = scroll.max_offset;
@@ -734,7 +731,7 @@ TEST_CASE("Process sorting tracks headers through scrolling and snapshot updates
         mouse.y = y;
         return detail::prc_sort_click(ftxui::Event::Mouse("", mouse), scroll, sort);
     };
-    const int header_y = scroll.view.y_min + 1;
+    const int header_y = scroll.view.y_min;
     REQUIRE_FALSE(click(detail::prc_column::pid, ftxui::Mouse::Left, ftxui::Mouse::Released, header_y));
     REQUIRE_FALSE(click(detail::prc_column::pid, ftxui::Mouse::Right, ftxui::Mouse::Pressed, header_y));
     REQUIRE_FALSE(click(detail::prc_column::pid, ftxui::Mouse::Left, ftxui::Mouse::Pressed, header_y + 2));

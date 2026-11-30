@@ -159,11 +159,10 @@ int main()
             ,   monitors.process_cpu_history()
             ,   monitors.process_ram_history()
             );
-            constexpr int header_lines = 3; // Top border, header, and separator.
             return vbox
             (   {   std::move(process_plot)
                 ,   prc_table
-                    | scroll_view(prc_scroll, true, header_lines)
+                    | scroll_view(prc_scroll, true, detail::prc_header_lines)
                     | flex
                 }
             ) | flex;
