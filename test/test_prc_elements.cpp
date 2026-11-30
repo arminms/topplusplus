@@ -772,7 +772,7 @@ TEST_CASE("Process tree toggle and parent arrows follow the scrolled table")
                      | scroll_view(scroll, true, detail::prc_header_lines), width, 4);
     };
     auto output = draw();
-    REQUIRE(output.find("[Tree]") != std::string::npos);
+    REQUIRE(output.find("[tree]") != std::string::npos);
     REQUIRE(sort.tree_button.x_max == scroll.view.x_max - 1);
     ftxui::Mouse mouse;
     mouse.button = ftxui::Mouse::Left;
@@ -782,7 +782,7 @@ TEST_CASE("Process tree toggle and parent arrows follow the scrolled table")
     REQUIRE(detail::prc_sort_click(ftxui::Event::Mouse("", mouse), scroll, sort));
     REQUIRE(sort.tree);
     output = draw();
-    REQUIRE(output.find("[Tree]") != std::string::npos);
+    REQUIRE(output.find("[tree]") != std::string::npos);
     REQUIRE(output.find("▼ process1") != std::string::npos);
     REQUIRE(output.find("├─ ▼ process2") != std::string::npos);
     REQUIRE(output.find("│  └─   process3") != std::string::npos);
@@ -807,7 +807,7 @@ TEST_CASE("Process tree toggle and parent arrows follow the scrolled table")
     REQUIRE(detail::prc_sort_click(ftxui::Event::Mouse("", mouse), scroll, sort));
     REQUIRE_FALSE(sort.tree);
     output = draw(35);
-    REQUIRE(output.find("[Tree]") != std::string::npos);
+    REQUIRE(output.find("[tree]") != std::string::npos);
 }
 
 TEST_CASE("Process tree sorts siblings and forgets recycled collapsed parents")
@@ -857,10 +857,10 @@ TEST_CASE("Process tree toggle remains visible at responsive widths")
     {   INFO("width " << width);
         detail::prc_sort_state sort;
         const auto output = render(detail::prc_content({process}, width, 1000, &sort), width);
-        REQUIRE(output.find("[Tree]") != std::string::npos);
+        REQUIRE(output.find("[tree]") != std::string::npos);
         sort.tree = true;
         const auto active = render(detail::prc_content({process}, width, 1000, &sort), width);
-        REQUIRE(active.find("[Tree]") != std::string::npos);
+        REQUIRE(active.find("[tree]") != std::string::npos);
     }
 }
 

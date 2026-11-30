@@ -478,7 +478,7 @@ inline ftxui::Element prc_content
         fixed_width = 2 * static_cast<int>(column_widths.size()) + 1;
         for (const auto column_width : column_widths)
             fixed_width += column_width;
-        // Leave room for "COMMAND [Tree]" and a scrollbar.
+        // Leave room for "COMMAND [tree]" and a scrollbar.
         if (!sort || width - fixed_width >= 16)
             break;
         if (show_io)
@@ -496,7 +496,7 @@ inline ftxui::Element prc_content
     for (std::size_t i = 0; i < rows.size(); ++i)
     {   Element command;
         if (i == 0 && sort)
-        {   auto button = text("[Tree]") | reflect(sort->tree_button);
+        {   auto button = text("[tree]") | reflect(sort->tree_button);
             if (sort->tree)
                 button |= inverted;
             command = hbox({text(std::move(commands[i])), filler(), std::move(button)})
