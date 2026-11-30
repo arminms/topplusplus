@@ -42,6 +42,31 @@ TEST_CASE("Monitor samples processes on its refresh cycle")
     }));
 }
 
+TEST_CASE("Monitor records process CPU history in both scaling modes")
+{   monitor monitors{start};
+#ifdef _WIN32
+    const auto pid = static_cast<uint32_t>(GetCurrentProcessId());
+#else
+    const auto pid = static_cast<uint32_t>(getpid());
+#endif
+    monitors.select_process(pid);
+    monitors.tick(start + 1s);
+    const auto& raw = monitors.process_cpu_history();
+    const auto& scaled = monitors.process_system_cpu_history();
+    REQUIRE(raw.size() == scaled.size());
+    REQUIRE(raw.size() == 2);
+    const auto cpus = monitors().cpu ? monitors().cpu->per_thread.size() : 0;
+    if (raw[1] && cpus)
+    {   REQUIRE(scaled[1].has_value());
+        REQUIRE(*scaled[1] == *raw[1] / static_cast<double>(cpus));
+    }
+    else
+        REQUIRE_FALSE(scaled[1].has_value());
+    monitors.tick(start + 4s);
+    REQUIRE(monitors.process_cpu_history().size() == 1);
+    REQUIRE(monitors.process_system_cpu_history().size() == 1);
+}
+
 TEST_CASE("Monitor captures CPU load and frequencies")
 {   monitor monitors{start};
     const auto& snapshot = monitors();

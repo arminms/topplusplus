@@ -98,6 +98,7 @@ struct monitor
         {   selected_process_pid_ = pid;
             selected_process_start_time_raw_ = process.start_time_raw;
             process_cpu_history_ = {};
+            process_system_cpu_history_ = {};
             process_ram_history_ = {};
         }
         record_selected_process_history();
@@ -108,6 +109,7 @@ struct monitor
             selected_process_start_time_raw_
                 = last_snapshot_.processes.front().start_time_raw;
             process_cpu_history_ = {};
+            process_system_cpu_history_ = {};
             process_ram_history_ = {};
             record_selected_process_history();
         }
@@ -115,6 +117,9 @@ struct monitor
 
     const circular_buffer_64<std::optional<double>>& process_cpu_history() const
     {   return process_cpu_history_; }
+
+    const circular_buffer_64<std::optional<double>>& process_system_cpu_history() const
+    {   return process_system_cpu_history_; }
 
     const circular_buffer_64<std::optional<double>>& process_ram_history() const
     {   return process_ram_history_; }
@@ -165,6 +170,7 @@ private:
         gpu_history_.clear();
         memory_history_ = {};
         process_cpu_history_ = {};
+        process_system_cpu_history_ = {};
         process_ram_history_ = {};
     }
 
@@ -204,6 +210,7 @@ private:
                 if (selected_process_start_time_raw_ != process.start_time_raw)
                 {   selected_process_start_time_raw_ = process.start_time_raw;
                     process_cpu_history_ = {};
+                    process_system_cpu_history_ = {};
                     process_ram_history_ = {};
                 }
                 found = true;
@@ -211,6 +218,7 @@ private:
             }
             if (!found)
             {   process_cpu_history_ = {};
+                process_system_cpu_history_ = {};
                 process_ram_history_ = {};
                 selected_process_pid_.reset();
                 selected_process_start_time_raw_ = 0;
@@ -221,6 +229,7 @@ private:
             selected_process_start_time_raw_
                 = last_snapshot_.processes.front().start_time_raw;
             process_cpu_history_ = {};
+            process_system_cpu_history_ = {};
             process_ram_history_ = {};
         }
         record_selected_process_history();
@@ -233,9 +242,12 @@ private:
         {   if (process.pid != *selected_process_pid_)
                 continue;
             process_cpu_history_.push
-            (   std::isfinite(process.cpu_percent)
-                    ? std::optional<double>(process.cpu_percent / 100.0)
-                    : std::nullopt
+            (   sysproc::process_cpu_load(process.cpu_percent, false, 0) );
+            process_system_cpu_history_.push
+            (   sysproc::process_cpu_load
+                (   process.cpu_percent, true
+                ,   last_snapshot_.cpu ? last_snapshot_.cpu->per_thread.size() : 0
+                )
             );
             const auto total_memory = last_snapshot_.memory
                     ? last_snapshot_.memory->total.value
@@ -266,5 +278,6 @@ private:
     std::optional<uint32_t> selected_process_pid_;
     uint64_t selected_process_start_time_raw_ = 0;
     circular_buffer_64<std::optional<double>> process_cpu_history_;
+    circular_buffer_64<std::optional<double>> process_system_cpu_history_;
     circular_buffer_64<std::optional<double>> process_ram_history_;
 };
