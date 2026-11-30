@@ -22,7 +22,7 @@ include(Catch)
 function(add_unit_tests TEST_NAME TEST_SOURCE)
   get_filename_component(TEST_TARGET ${TEST_SOURCE} NAME_WE)
   add_executable(${TEST_TARGET} ${TEST_SOURCE})
-  target_link_libraries(${TEST_TARGET} PRIVATE Catch2::Catch2WithMain lfreist-hwinfo::hwinfo)
+  target_link_libraries(${TEST_TARGET} PRIVATE Catch2::Catch2WithMain lfreist-hwinfo::hwinfo ${TOPPP_SYSTEM_LIBRARIES})
   target_include_directories(${TEST_TARGET} PRIVATE ${PROJECT_SOURCE_DIR}/src)
   target_compile_features(${TEST_TARGET} PRIVATE cxx_std_23)
   if(WIN32)
@@ -44,9 +44,6 @@ add_unit_tests("circular_buffer_64" test_circular_buffer.cpp
 add_unit_tests("monitor" test_monitor.cpp
   TEST_PREFIX "[monitor] "
   )
-if(WIN32)
-  target_link_libraries(test_monitor PRIVATE shell32 psapi advapi32)
-endif()
 add_unit_tests("ram_elements" test_ram_elements.cpp)
 target_link_libraries(test_ram_elements PRIVATE ftxui::ftxui)
 add_unit_tests("sys_elements" test_sys_elements.cpp)
@@ -54,9 +51,6 @@ target_link_libraries(test_sys_elements PRIVATE ftxui::ftxui)
 add_unit_tests("sysproc" test_sysproc.cpp)
 add_unit_tests("prc_elements" test_prc_elements.cpp)
 target_link_libraries(test_prc_elements PRIVATE ftxui::ftxui)
-if(WIN32)
-  target_link_libraries(test_sysproc PRIVATE shell32 psapi advapi32)
-endif()
 
 ## finally adding unit tests
 #

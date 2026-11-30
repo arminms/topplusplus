@@ -118,6 +118,7 @@ int main()
 
     Element prc_table;
     detail::prc_sort_state prc_sort;
+    const bool has_gpus = monitors.gpu_count() > 0;
     std::size_t prc_generation = 0;
     int prc_width = -1;
     auto prc_tab = Renderer
@@ -133,12 +134,17 @@ int main()
             prc_table = detail::prc_content
             (   monitors().processes, screen.dimx(), total_memory_bytes, &prc_sort
             ,   monitors().cpu ? monitors().cpu->per_thread.size() : 0
+            ,   has_gpus
+                ?   std::optional<uint64_t>(monitors.gpu_memory_total())
+                :   std::nullopt
             );
                 prc_generation = monitors.snapshot_generation();
                 prc_width = screen.dimx();
             }
             std::optional<double> process_cpu;
             std::optional<double> process_ram;
+            std::optional<double> process_gpu;
+            std::optional<double> process_vram;
             if (prc_sort.selected_pid)
             {   for (const auto& process : monitors().processes)
                 {   if (process.pid != *prc_sort.selected_pid)
@@ -151,6 +157,10 @@ int main()
                         && monitors().memory->total.value > 0)
                         process_ram = static_cast<double>(process.memory_bytes)
                             / static_cast<double>(monitors().memory->total.value);
+                    process_gpu = process.gpu.percent / 100.0;
+                    process_vram = sysproc::process_vram_load
+                    (   process.gpu.vram_bytes, monitors.gpu_memory_total()
+                    );
                     break;
                 }
             }
@@ -161,9 +171,19 @@ int main()
             ,   prc_sort.per_core ? monitors.process_system_cpu_history()
                                  : monitors.process_cpu_history()
             ,   monitors.process_ram_history()
-            );
+            ) | flex;
+            Elements plots{std::move(process_plot)};
+            if (has_gpus)
+                plots.push_back
+                (   detail::process_gpu_plot
+                    (   process_gpu
+                    ,   process_vram
+                    ,   monitors.process_gpu_history()
+                    ,   monitors.process_vram_history()
+                    ) | flex
+                );
             return vbox
-            (   {   std::move(process_plot)
+            (   {   hbox(std::move(plots))
                 ,   prc_table
                     | scroll_view(prc_scroll, true, detail::prc_header_lines)
                     | flex

@@ -67,6 +67,33 @@ TEST_CASE("Monitor records process CPU history in both scaling modes")
     REQUIRE(monitors.process_system_cpu_history().size() == 1);
 }
 
+TEST_CASE("Monitor records process GPU history next to CPU history")
+{   monitor monitors{start};
+    monitors.select_process(static_cast<uint32_t>
+#ifdef _WIN32
+        (GetCurrentProcessId())
+#else
+        (getpid())
+#endif
+    );
+    monitors.tick(start + 1s);
+    const auto& gpu = monitors.process_gpu_history();
+    const auto& vram = monitors.process_vram_history();
+    REQUIRE(gpu.size() == monitors.process_cpu_history().size());
+    REQUIRE(vram.size() == gpu.size());
+    for (std::size_t i = 0; i < gpu.size(); ++i)
+    {   REQUIRE(gpu[i].has_value());
+        REQUIRE(*gpu[i] >= 0.0);
+        REQUIRE(*gpu[i] <= 1.0);
+        // Without any known GPU memory there is no share to report
+        if (monitors.gpu_memory_total() == 0)
+            REQUIRE_FALSE(vram[i].has_value());
+    }
+    monitors.tick(start + 4s);
+    REQUIRE(monitors.process_gpu_history().size() == 1);
+    REQUIRE(monitors.process_vram_history().size() == 1);
+}
+
 TEST_CASE("Monitor captures CPU load and frequencies")
 {   monitor monitors{start};
     const auto& snapshot = monitors();

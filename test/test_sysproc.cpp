@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,6 +101,39 @@ TEST_CASE("Process rates require matching creation times and monotonic counters"
     REQUIRE(process.cpu_percent == 0.0);
 }
 
+TEST_CASE("Process GPU utilization is the busiest engine and never exceeds 100%")
+{   sysproc::detail::prev_sample previous;
+    previous.start_time_raw = 42;
+    previous.gpu_engines = {{"0/gfx", 1.0}, {"0/compute", 0.0}, {"1/gfx", 5.0}};
+    sysproc::process_info process;
+    process.start_time_raw = 42;
+    // The new engine has nothing to compare with and the counter that went
+    // backwards belongs to a recycled context.
+    process.gpu.engines = {{"0/gfx", 1.5}, {"0/compute", 0.1}, {"0/video", 9.0}, {"1/gfx", 4.0}};
+    sysproc::detail::update_rates(process, previous, 1.0);
+    REQUIRE(process.gpu.percent == 50.0);
+
+    process.gpu.percent = 70.0;
+    sysproc::detail::update_rates(process, previous, 1.0);
+    REQUIRE(process.gpu.percent == 70.0);
+
+    process.gpu.percent = 0.0;
+    process.gpu.engines = {{"0/gfx", 9.0}};
+    sysproc::detail::update_rates(process, previous, 1.0);
+    REQUIRE(process.gpu.percent == 100.0);
+
+    process.gpu.percent = 0.0;
+    process.start_time_raw = 43;
+    sysproc::detail::update_rates(process, previous, 1.0);
+    REQUIRE(process.gpu.percent == 0.0);
+}
+
+TEST_CASE("Process VRAM load is relative to the total GPU memory")
+{   REQUIRE(sysproc::process_vram_load(256, 1024) == 0.25);
+    REQUIRE(sysproc::process_vram_load(2048, 1024) == 1.0);
+    REQUIRE_FALSE(sysproc::process_vram_load(256, 0));
+}
+
 TEST_CASE("Process CPU load scales across available logical CPUs")
 {   REQUIRE(sysproc::process_cpu_load(200.0, false, 0) == 2.0);
     REQUIRE(sysproc::process_cpu_load(200.0, true, 4) == 0.5);
@@ -150,7 +184,65 @@ TEST_CASE("Process monitor captures the current process")
     REQUIRE(second->io_write_bytes_per_sec >= 0.0);
 }
 
+#if defined(__linux__)
+TEST_CASE("DRM fdinfo reports memory and engine time of one client")
+{   std::istringstream amd
+    (   "pos:\t0\n"
+        "drm-driver:\tamdgpu\n"
+        "drm-pdev:\t0000:03:00.0\n"
+        "drm-client-id:\t42\n"
+        "drm-memory-vram:\t1024 KiB\n"
+        "drm-resident-vram:\t2 MiB\n"
+        "drm-memory-gtt:\t512 KiB\n"
+        "drm-engine-gfx:\t2000000000 ns\n"
+        "drm-engine-capacity-video:\t2\n"
+        "drm-engine-video:\t1000000000 ns\n"
+        "drm-cycles-rcs:\t5\n"
+        "drm-engine-compute:\t5 cycles\n"
+    );
+    const auto client = sysproc::detail::parse_drm_fdinfo(amd);
+    REQUIRE(client.valid);
+    REQUIRE(client.device == "0000:03:00.0");
+    REQUIRE(client.id == "42");
+    // Resident takes precedence over the older memory spelling and gtt is not VRAM
+    REQUIRE(sysproc::detail::drm_vram_bytes(client) == 2ull << 20);
+    REQUIRE(client.engine_ns.size() == 2);
+    REQUIRE(client.engine_ns.at("gfx") == 2000000000ull);
+    REQUIRE(client.engine_capacity.at("video") == 2);
+
+    std::istringstream integrated
+    (   "drm-driver:\ti915\n"
+        "drm-pdev:\t0000:00:02.0\n"
+        "drm-total-system0:\t8 MiB\n"
+        "drm-resident-system0:\t4096 KiB\n"
+    );
+    REQUIRE(sysproc::detail::drm_vram_bytes(sysproc::detail::parse_drm_fdinfo(integrated)) == 4ull << 20);
+
+    std::istringstream unrelated("pos:\t0\nflags:\t02\n");
+    REQUIRE_FALSE(sysproc::detail::parse_drm_fdinfo(unrelated).valid);
+}
+#endif
+
 #ifdef _WIN32
+TEST_CASE("Windows GPU counter instances identify process device and engine")
+{   const auto engine = sysproc::detail::parse_pdh_gpu_instance
+    (   L"pid_1234_luid_0x00000000_0x0000F5D3_phys_0_eng_3_engtype_3D"
+    );
+    REQUIRE(engine);
+    REQUIRE(engine->pid == 1234);
+    REQUIRE(engine->device == "luid_0x00000000_0x0000F5D3_phys_0");
+    REQUIRE(engine->engine_type == "3D");
+
+    const auto memory = sysproc::detail::parse_pdh_gpu_instance
+    (   L"pid_7_luid_0x00000000_0x0000F5D3_phys_0"
+    );
+    REQUIRE(memory);
+    REQUIRE(memory->pid == 7);
+    REQUIRE(memory->engine_type.empty());
+    REQUIRE_FALSE(sysproc::detail::parse_pdh_gpu_instance(L"_Total"));
+    REQUIRE_FALSE(sysproc::detail::parse_pdh_gpu_instance(L"pid_x_luid_0"));
+}
+
 TEST_CASE("Windows process strings convert UTF-16 to UTF-8")
 {   REQUIRE(sysproc::detail::wide_to_utf8(L"hello") == "hello");
     REQUIRE(sysproc::detail::wide_to_utf8(L"\u00e9") == "\xc3\xa9");

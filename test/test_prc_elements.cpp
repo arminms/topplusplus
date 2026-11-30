@@ -956,6 +956,85 @@ TEST_CASE("Process per-core toggle normalizes table usage without changing sorti
     REQUIRE(sort.per_core);
 }
 
+TEST_CASE("Process table shows GPU columns only when a GPU was detected")
+{   sysproc::process_info busy;
+    busy.pid = 1;
+    busy.name = "busy";
+    busy.gpu.active = true;
+    busy.gpu.percent = 42.5;
+    busy.gpu.vram_bytes = 256ull << 20;
+    sysproc::process_info idle;
+    idle.pid = 2;
+    idle.name = "idle";
+    const std::vector processes{idle, busy};
+    constexpr uint64_t gpu_memory = 1024ull << 20;
+
+    const auto hidden = render(detail::prc_content(processes, 120, 1000), 120, 4);
+    REQUIRE(hidden.find("GPU%") == std::string::npos);
+    REQUIRE(hidden.find("VRAM%") == std::string::npos);
+
+    const auto shown = render
+    (   detail::prc_content(processes, 120, 1000, nullptr, 0, gpu_memory), 120, 4
+    );
+    REQUIRE(shown.find("GPU%") != std::string::npos);
+    REQUIRE(shown.find("VRAM%") != std::string::npos);
+    REQUIRE(shown.find("42.5") != std::string::npos);
+    REQUIRE(shown.find("25.0") != std::string::npos);
+    // The process that does not use the GPU has no values
+    REQUIRE(shown.substr(0, shown.find("idle")).rfind("--") != std::string::npos);
+
+    const auto unknown = render
+    (   detail::prc_content(processes, 120, 1000, nullptr, 0, 0), 120, 4
+    );
+    REQUIRE(unknown.find("42.5") != std::string::npos);
+    REQUIRE(unknown.find("25.0") == std::string::npos);
+
+    detail::prc_sort_state sort;
+    sort.column = detail::prc_column::gpu;
+    auto sorted = render
+    (   detail::prc_content(processes, 120, 1000, &sort, 0, gpu_memory), 120, 4
+    );
+    REQUIRE(sorted.find("busy") < sorted.find("idle"));
+    sort.column = detail::prc_column::vram;
+    sort.descending = false;
+    sorted = render
+    (   detail::prc_content(processes, 120, 1000, &sort, 0, gpu_memory), 120, 4
+    );
+    REQUIRE(sorted.find("idle") < sorted.find("busy"));
+
+    const auto narrow = render
+    (   detail::prc_content(processes, 45, 1000, &sort, 0, gpu_memory), 45, 4
+    );
+    REQUIRE(narrow.find("PID") != std::string::npos);
+    REQUIRE(narrow.find("GPU%") == std::string::npos);
+}
+
+TEST_CASE("Process GPU plot shows GPU and VRAM usage without a PID")
+{   circular_buffer_64<std::optional<double>> gpu_history;
+    circular_buffer_64<std::optional<double>> vram_history;
+    gpu_history.push(0.5);
+    vram_history.push(0.25);
+    const auto legend = [&](std::optional<double> gpu, std::optional<double> vram)
+    {   auto screen = ftxui::Screen::Create
+        (   ftxui::Dimension::Fixed(60), ftxui::Dimension::Fixed(12)
+        );
+        ftxui::Render
+        (   screen, detail::process_gpu_plot(gpu, vram, gpu_history, vram_history)
+        );
+        std::string result;
+        for (int x = 0; x < screen.dimx(); ++x)
+        {   const auto& character = screen.PixelAt(x, 1).character;
+            result += character.empty() ? " " : character.size() > 1 ? "#" : character;
+        }
+        return result;
+    };
+    const auto shown = legend(0.5, 0.25);
+    REQUIRE(shown.find("# GPU: 50.0% | # VRAM: 25.0%") != std::string::npos);
+    REQUIRE(shown.find("PID") == std::string::npos);
+    REQUIRE(legend(std::nullopt, std::nullopt).find("GPU: unavailable | # VRAM: unavailable")
+            != std::string::npos);
+}
+
 TEST_CASE("Deep process tree parents remain collapsible in narrow tables")
 {   std::vector<sysproc::process_info> processes(12);
     for (std::size_t i = 0; i < processes.size(); ++i)

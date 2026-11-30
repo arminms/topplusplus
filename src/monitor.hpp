@@ -3,6 +3,7 @@
 //
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <memory>
@@ -97,9 +98,7 @@ struct monitor
             || selected_process_start_time_raw_ != process.start_time_raw)
         {   selected_process_pid_ = pid;
             selected_process_start_time_raw_ = process.start_time_raw;
-            process_cpu_history_ = {};
-            process_system_cpu_history_ = {};
-            process_ram_history_ = {};
+            reset_process_history();
         }
         record_selected_process_history();
         return;
@@ -108,9 +107,7 @@ struct monitor
         {   selected_process_pid_ = last_snapshot_.processes.front().pid;
             selected_process_start_time_raw_
                 = last_snapshot_.processes.front().start_time_raw;
-            process_cpu_history_ = {};
-            process_system_cpu_history_ = {};
-            process_ram_history_ = {};
+            reset_process_history();
             record_selected_process_history();
         }
     }
@@ -124,11 +121,41 @@ struct monitor
     const circular_buffer_64<std::optional<double>>& process_ram_history() const
     {   return process_ram_history_; }
 
+    // GPU utilization and VRAM share of the selected process, in [0, 1]
+    const circular_buffer_64<std::optional<double>>& process_gpu_history() const
+    {   return process_gpu_history_; }
+
+    const circular_buffer_64<std::optional<double>>& process_vram_history() const
+    {   return process_vram_history_; }
+
     const circular_buffer_64<std::optional<double>>& selected_process_cpu_history() const
     {   return process_cpu_history_; }
 
     const circular_buffer_64<std::optional<double>>& selected_process_ram_history() const
     {   return process_ram_history_; }
+
+    // Number of GPUs detected on this system
+    std::size_t gpu_count() const
+    {   return gpu_samplers_.size();
+    }
+
+    // Memory that processes can occupy on the GPUs: the dedicated memory of
+    // all discrete GPUs or, without any, the system memory shared by the
+    // others. Zero while it is unknown.
+    uint64_t gpu_memory_total() const
+    {   uint64_t dedicated = 0;
+        uint64_t shared = 0;
+        for (std::size_t i = 0; i < last_snapshot_.gpus.size() && i < gpu_types_.size(); ++i)
+        {   const auto& status = last_snapshot_.gpus[i];
+            if (!status || !status->memory_total)
+                continue;
+            if (gpu_types_[i] == hwinfo::GpuType::discrete)
+                dedicated += status->memory_total->value;
+            else
+                shared = std::max<uint64_t>(shared, status->memory_total->value);
+        }
+        return dedicated ? dedicated : shared;
+    }
 
     const hwinfo::result<hwinfo::Memory>& memory_info() const
     {   return memory_info_;
@@ -169,9 +196,15 @@ private:
         cpu_total_history_ = {};
         gpu_history_.clear();
         memory_history_ = {};
-        process_cpu_history_ = {};
+        reset_process_history();
+    }
+
+    void reset_process_history()
+    {   process_cpu_history_ = {};
         process_system_cpu_history_ = {};
         process_ram_history_ = {};
+        process_gpu_history_ = {};
+        process_vram_history_ = {};
     }
 
     void record_history()
@@ -209,17 +242,13 @@ private:
                     continue;
                 if (selected_process_start_time_raw_ != process.start_time_raw)
                 {   selected_process_start_time_raw_ = process.start_time_raw;
-                    process_cpu_history_ = {};
-                    process_system_cpu_history_ = {};
-                    process_ram_history_ = {};
+                    reset_process_history();
                 }
                 found = true;
                 break;
             }
             if (!found)
-            {   process_cpu_history_ = {};
-                process_system_cpu_history_ = {};
-                process_ram_history_ = {};
+            {   reset_process_history();
                 selected_process_pid_.reset();
                 selected_process_start_time_raw_ = 0;
             }
@@ -228,9 +257,7 @@ private:
         {   selected_process_pid_ = last_snapshot_.processes.front().pid;
             selected_process_start_time_raw_
                 = last_snapshot_.processes.front().start_time_raw;
-            process_cpu_history_ = {};
-            process_system_cpu_history_ = {};
-            process_ram_history_ = {};
+            reset_process_history();
         }
         record_selected_process_history();
     }
@@ -259,6 +286,10 @@ private:
                          / static_cast<double>(total_memory))
                     : std::nullopt
             );
+            process_gpu_history_.push(process.gpu.percent / 100.0);
+            process_vram_history_.push
+            (   sysproc::process_vram_load(process.gpu.vram_bytes, gpu_memory_total())
+            );
             return;
         }
     }
@@ -280,4 +311,6 @@ private:
     circular_buffer_64<std::optional<double>> process_cpu_history_;
     circular_buffer_64<std::optional<double>> process_system_cpu_history_;
     circular_buffer_64<std::optional<double>> process_ram_history_;
+    circular_buffer_64<std::optional<double>> process_gpu_history_;
+    circular_buffer_64<std::optional<double>> process_vram_history_;
 };
