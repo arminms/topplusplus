@@ -81,16 +81,17 @@ struct plot_series
     bool load_colored;                    // Shaded by load instead of graph_color
 };
 
-// Plot of two series in [0, 1] with a one-line legend: "<heading> | ■ <label>: <value> | ..."
+// Plot of two series in [0, 1] with a one-line legend:
+// "PID: <pid> | ■ <label>: <value> | ■ <label>: <value>", the PID number in bold yellow.
 inline ftxui::Element usage_plot
-(   std::optional<std::string> heading
+(   std::optional<uint32_t> pid
 ,   plot_series first
 ,   plot_series second
 )
 {
     using namespace ftxui;
     auto plot = canvas
-    ([heading = std::move(heading), first, second](Canvas& c)
+    ([pid, first, second](Canvas& c)
     {   paint_background(c);
         constexpr int legend_rows = 1;
         constexpr int cell_height = 4;
@@ -125,10 +126,21 @@ inline ftxui::Element usage_plot
             c.DrawText(legend_x, 0, value, color);
             legend_x += 2 * string_width(value);
         };
-        if (heading)
-        {   text(*heading);
-            separator();
+        text("PID: ");
+        if (pid)
+        {   const auto number = std::to_string(*pid);
+            c.DrawText
+            (   legend_x, 0, number
+            ,   [](Cell& cell)
+                {   cell.bold = true;
+                    cell.foreground_color = pid_color;
+                }
+            );
+            legend_x += 2 * string_width(number);
         }
+        else
+            text("unavailable");
+        separator();
         legend(first);
         separator();
         legend(second);
@@ -212,7 +224,7 @@ inline ftxui::Element process_usage_plot
 ,   const circular_buffer_64<std::optional<double>>& ram_history
 )
 {   return usage_plot
-    (   pid ? std::format("PID: {}", *pid) : "PID: unavailable"
+    (   pid
     ,   {"CPU", cpu_load, &cpu_history, true}
     ,   {"RAM", ram_load, &ram_history, false}
     );
@@ -220,7 +232,8 @@ inline ftxui::Element process_usage_plot
 
 // With several GPUs the plots are told apart by the index that the GPU tab uses
 inline ftxui::Element process_gpu_plot
-(   std::optional<std::size_t> index
+(   std::optional<uint32_t> pid
+,   std::optional<std::size_t> index
 ,   std::optional<double> gpu_load
 ,   std::optional<double> vram_load
 ,   const circular_buffer_64<std::optional<double>>& gpu_history
@@ -228,14 +241,15 @@ inline ftxui::Element process_gpu_plot
 )
 {   const auto suffix = index ? std::to_string(*index) : std::string{};
     return usage_plot
-    (   std::nullopt
+    (   pid
     ,   {"GPU" + suffix, gpu_load, &gpu_history, true}
     ,   {"VRAM" + suffix, vram_load, &vram_history, false}
     );
 }
 
-// Narrowest a plot is laid out; it is wide enough for its legend
-inline constexpr int process_plot_min_width = 50;
+// Narrowest a plot is laid out: it holds the longest legend, a seven-digit PID
+// with 100.0% on a GPU of two digits
+inline constexpr int process_plot_min_width = 54;
 inline constexpr int process_plot_row_height = 10;
 
 // Plots in as many columns of at least process_plot_min_width as fit in

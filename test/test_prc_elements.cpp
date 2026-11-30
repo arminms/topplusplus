@@ -1009,33 +1009,63 @@ TEST_CASE("Process table shows GPU columns only when a GPU was detected")
     REQUIRE(narrow.find("GPU%") == std::string::npos);
 }
 
-TEST_CASE("Process GPU plot shows GPU and VRAM usage without a PID")
+TEST_CASE("Process GPU plot shows the PID with GPU and VRAM usage")
 {   circular_buffer_64<std::optional<double>> gpu_history;
     circular_buffer_64<std::optional<double>> vram_history;
     gpu_history.push(0.5);
     vram_history.push(0.25);
-    const auto legend = [&](std::optional<std::size_t> index,
-                            std::optional<double> gpu, std::optional<double> vram)
+    const auto draw = [&](std::optional<uint32_t> pid, std::optional<std::size_t> index,
+                          std::optional<double> gpu, std::optional<double> vram)
     {   auto screen = ftxui::Screen::Create
-        (   ftxui::Dimension::Fixed(60), ftxui::Dimension::Fixed(12)
+        (   ftxui::Dimension::Fixed(70), ftxui::Dimension::Fixed(12)
         );
         ftxui::Render
         (   screen
-        ,   detail::process_gpu_plot(index, gpu, vram, gpu_history, vram_history)
+        ,   detail::process_gpu_plot(pid, index, gpu, vram, gpu_history, vram_history)
         );
-        std::string result;
+        return screen;
+    };
+    const auto legend = [](ftxui::Screen& screen)
+    {   std::string result;
         for (int x = 0; x < screen.dimx(); ++x)
         {   const auto& character = screen.PixelAt(x, 1).character;
             result += character.empty() ? " " : character.size() > 1 ? "#" : character;
         }
         return result;
     };
-    const auto shown = legend(std::nullopt, 0.5, 0.25);
-    REQUIRE(shown.find("# GPU: 50.0% | # VRAM: 25.0%") != std::string::npos);
-    REQUIRE(shown.find("PID") == std::string::npos);
-    REQUIRE(legend(std::nullopt, std::nullopt, std::nullopt)
-                .find("GPU: unavailable | # VRAM: unavailable") != std::string::npos);
-    REQUIRE(legend(1, 0.5, 0.25).find("# GPU1: 50.0% | # VRAM1: 25.0%") != std::string::npos);
+    auto screen = draw(4242, std::nullopt, 0.5, 0.25);
+    REQUIRE(legend(screen).find("PID: 4242 | # GPU: 50.0% | # VRAM: 25.0%") != std::string::npos);
+    screen = draw(std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+    REQUIRE(legend(screen).find("PID: unavailable | # GPU: unavailable | # VRAM: unavailable")
+            != std::string::npos);
+    screen = draw(4242, 1, 0.5, 0.25);
+    REQUIRE(legend(screen).find("PID: 4242 | # GPU1: 50.0% | # VRAM1: 25.0%") != std::string::npos);
+}
+
+TEST_CASE("Process plots show the PID number in bold yellow")
+{   circular_buffer_64<std::optional<double>> history;
+    const auto check = [&](ftxui::Element plot)
+    {   auto screen = ftxui::Screen::Create
+        (   ftxui::Dimension::Fixed(70), ftxui::Dimension::Fixed(12)
+        );
+        ftxui::Render(screen, std::move(plot));
+        std::string legend;
+        for (int x = 0; x < screen.dimx(); ++x)
+        {   const auto& character = screen.PixelAt(x, 1).character;
+            legend += character.empty() ? " " : character.size() > 1 ? "#" : character;
+        }
+        const auto number = legend.find("4242");
+        REQUIRE(number != std::string::npos);
+        for (std::size_t x = 0; x < legend.size(); ++x)
+        {   // The digits are the only bold and the only yellow text in the legend
+            const auto& pixel = screen.PixelAt(static_cast<int>(x), 1);
+            const bool digit = x >= number && x < number + 4;
+            REQUIRE(pixel.bold == digit);
+            REQUIRE((pixel.foreground_color == detail::pid_color) == digit);
+        }
+    };
+    check(detail::process_usage_plot(4242, 0.5, 0.25, history, history));
+    check(detail::process_gpu_plot(4242, std::nullopt, 0.5, 0.25, history, history));
 }
 
 TEST_CASE("Process plots share the width in columns of a common minimum width")
@@ -1044,7 +1074,7 @@ TEST_CASE("Process plots share the width in columns of a common minimum width")
     {   ftxui::Elements plots;
         plots.push_back(detail::process_usage_plot(7, 0.5, 0.25, history, history));
         for (std::size_t i = 1; i < count; ++i)
-            plots.push_back(detail::process_gpu_plot(i - 1, 0.5, 0.25, history, history));
+            plots.push_back(detail::process_gpu_plot(7, i - 1, 0.5, 0.25, history, history));
         auto screen = ftxui::Screen::Create
         (   ftxui::Dimension::Fixed(width), ftxui::Dimension::Fixed(height)
         );
@@ -1053,21 +1083,17 @@ TEST_CASE("Process plots share the width in columns of a common minimum width")
         std::vector<std::pair<int, int>> starts;
         for (int y = 0; y < height; ++y)
         {   std::string line;
-            std::vector<int> columns;
             for (int x = 0; x < width; ++x)
             {   const auto& character = screen.PixelAt(x, y).character;
                 line += character.empty() ? " " : character.size() > 1 ? "#" : character;
             }
-            for (const auto marker : {"PID:", "# GPU"})
-                for (auto at = line.find(marker); at != std::string::npos;
-                     at = line.find(marker, at + 1))
-                    columns.push_back(static_cast<int>(at));
-            std::sort(columns.begin(), columns.end());
-            for (const auto column : columns)
-                starts.emplace_back(y, column);
+            for (auto at = line.find("PID:"); at != std::string::npos;
+                 at = line.find("PID:", at + 1))
+                starts.emplace_back(y, static_cast<int>(at));
         }
         return std::pair{starts, screen};
     };
+    constexpr int min_width = detail::process_plot_min_width;
 
     // Only CPU and RAM fill the whole width
     auto [single, single_screen] = grid(1, 130, 12);
@@ -1081,24 +1107,24 @@ TEST_CASE("Process plots share the width in columns of a common minimum width")
     REQUIRE(two[0].first == two[1].first);
     REQUIRE(two_screen.PixelAt(64, 0).character == "╮");
     REQUIRE(two_screen.PixelAt(65, 0).character == "╭");
-    auto [three, three_screen] = grid(3, 150, 12);
+    auto [three, three_screen] = grid(3, 3 * min_width, 12);
     REQUIRE(three.size() == 3);
     REQUIRE(three[0].first == three[2].first);
-    REQUIRE(three_screen.PixelAt(49, 0).character == "╮");
-    REQUIRE(three_screen.PixelAt(99, 0).character == "╮");
+    REQUIRE(three_screen.PixelAt(min_width - 1, 0).character == "╮");
+    REQUIRE(three_screen.PixelAt(2 * min_width - 1, 0).character == "╮");
 
     // Plots wrap into rows that are filled evenly once a row cannot hold more
     // than the minimum width: 4 plots in 3 columns are 2 + 2
-    auto [four, four_screen] = grid(4, 150, 24);
+    auto [four, four_screen] = grid(4, 3 * min_width, 24);
     REQUIRE(four.size() == 4);
     REQUIRE(four[0].first == four[1].first);
     REQUIRE(four[2].first == four[3].first);
     REQUIRE(four[2].first == four[0].first + detail::process_plot_row_height);
-    REQUIRE(four_screen.PixelAt(74, 0).character == "╮");
-    REQUIRE(four_screen.PixelAt(74, detail::process_plot_row_height).character == "╮");
+    REQUIRE(four_screen.PixelAt(3 * min_width / 2 - 1, 0).character == "╮");
+    REQUIRE(four_screen.PixelAt(3 * min_width / 2 - 1, detail::process_plot_row_height).character == "╮");
 
     // A terminal narrower than one plot still shows every plot, one per row
-    auto [narrow, narrow_screen] = grid(3, 45, 32);
+    auto [narrow, narrow_screen] = grid(3, min_width - 5, 32);
     REQUIRE(narrow.size() == 3);
     REQUIRE(narrow[1].first == narrow[0].first + detail::process_plot_row_height);
     REQUIRE(narrow[2].first == narrow[1].first + detail::process_plot_row_height);

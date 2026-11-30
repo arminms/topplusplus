@@ -173,7 +173,8 @@ int main()
             for (const auto& use : monitors.selected_process_gpus())
                 plots.push_back
                 (   detail::process_gpu_plot
-                    (   monitors.gpu_count() > 1
+                    (   monitors.selected_process_pid()
+                    ,   monitors.gpu_count() > 1
                         ?   std::optional<std::size_t>(use.gpu)
                         :   std::nullopt
                     ,   use.load

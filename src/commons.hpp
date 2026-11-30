@@ -26,6 +26,7 @@ constexpr std::size_t window = 60;
 // but for now they are just free constants defined here.
 inline const auto text_color = ftxui::Color::RGB(197, 207, 245);
 inline const auto graph_color = ftxui::Color::RGB(198, 160, 246);
+inline const auto pid_color = ftxui::Color::Yellow;
 inline const auto plot_border_color = ftxui::Color::RGB(126, 133, 163);
 inline const auto plot_background = ftxui::Color::RGB(24, 26, 38);
 
