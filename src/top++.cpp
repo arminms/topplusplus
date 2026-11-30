@@ -273,7 +273,7 @@ int main()
             }
             return vbox
             (   {   hbox
-                    (   {   text(" 🔝++") | bold | color(Color::RGB(138, 92, 245))
+                    (   {   text(" 🔝++") | ftxui::bold | color(Color::RGB(138, 92, 245))
                         ,   filler()
                         ,   host_info | color(Color::RGB(197, 207, 245))
                         ,   text(" | ") | dim

@@ -461,7 +461,7 @@ inline ftxui::Element gpu_content
 
     Elements content
     (   {   text(std::format("Device {} - {}", gpu.index, hwinfo::to_string(gpu)))
-            |   bold
+            |   ftxui::bold
             |   hcenter
         ,   separator()
         ,   hbox
