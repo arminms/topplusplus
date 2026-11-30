@@ -3,6 +3,7 @@
 //
 #pragma once
 
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -14,7 +15,9 @@
 #include "sysproc.hpp"
 
 struct monitor
-{   struct snapshot
+{   using clock = std::chrono::steady_clock;
+
+    struct snapshot
     {   hwinfo::result<hwinfo::CpuLoad> cpu;
         hwinfo::result<std::vector<hwinfo::Hertz>> frequencies;
         std::vector<hwinfo::result<hwinfo::GpuStatus>> gpus;
@@ -23,10 +26,8 @@ struct monitor
         // std::vector<std::pair<std::filesystem::path, hwinfo::result<hwinfo::DiskSpace>>> disks;
     };
 
-    monitor(std::size_t tick_max = 60)
-    :   tick_max_(tick_max)
-    ,   tick_count_(0)
-    ,   cpu_sampler_(std::make_unique<hwinfo::CpuSampler>())
+    explicit monitor(std::optional<clock::time_point> start = std::nullopt)
+    :   cpu_sampler_(std::make_unique<hwinfo::CpuSampler>())
     ,   memory_info_(hwinfo::memory())
     {   const auto gpus = hwinfo::gpus();
         if (gpus)
@@ -36,12 +37,17 @@ struct monitor
             }
         last_snapshot_ = take_snapshot();
         record_history();
+        last_interval_ = start.value_or(clock::now());
     }
 
-    void tick()
-    {   tick_count_++;
-        if (tick_count_ > tick_max_)
-        {   tick_count_ = 0;
+    void tick(clock::time_point now = clock::now())
+    {   const auto intervals = std::chrono::duration_cast<std::chrono::seconds>
+        (now - last_interval_);
+        if (intervals >= std::chrono::seconds{1})
+        {   // Keep the cadence anchored instead of accumulating frame delays.
+            last_interval_ += intervals;
+            if (intervals > std::chrono::seconds{1})
+                clear_history();
             last_snapshot_ = take_snapshot();
             record_history();
             ++snapshot_generation_;
@@ -153,6 +159,15 @@ struct monitor
     }
 
 private:
+    void clear_history()
+    {   cpu_history_.clear();
+        cpu_total_history_ = {};
+        gpu_history_.clear();
+        memory_history_ = {};
+        process_cpu_history_ = {};
+        process_ram_history_ = {};
+    }
+
     void record_history()
     {   cpu_total_history_.push
         (   last_snapshot_.cpu
@@ -166,6 +181,8 @@ private:
             for (std::size_t i = 0; i < loads.size(); ++i)
                 cpu_history_[i].push(loads[i]);
         }
+        else
+            cpu_history_.clear();
 
         if (gpu_history_.size() < last_snapshot_.gpus.size())
             gpu_history_.resize(last_snapshot_.gpus.size());
@@ -234,8 +251,7 @@ private:
         }
     }
 
-    std::size_t tick_max_;
-    std::size_t tick_count_;
+    clock::time_point last_interval_;
     std::size_t snapshot_generation_ = 0;
     std::unique_ptr<hwinfo::CpuSampler> cpu_sampler_;
     sysproc::process_monitor process_sampler_;
