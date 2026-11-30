@@ -9,8 +9,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <charconv>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -50,9 +52,12 @@ inline const char* to_string(process_state state) noexcept
 struct gpu_engine_time
 {   std::string id;                       // "<device>/<engine>", unique across all GPUs
     double seconds = 0.0;                 // Already divided by the number of identical engines
+    std::string device;                   // The GPU it belongs to, as in gpu_usage::*_by_device
 };
 
-// What one process uses on all the GPUs of the system
+// What one process uses on all the GPUs of the system. Devices are identified
+// by what the platform calls them (PCI address, Windows LUID...); see
+// match_gpu() for how they relate to the GPUs that hwinfo enumerates.
 struct gpu_usage
 {   bool active = false;                  // Holds a GPU context, VRAM or has engine load
     uint64_t vram_bytes = 0;              // Dedicated GPU memory, summed over all GPUs
@@ -61,6 +66,7 @@ struct gpu_usage
     // that report it directly (NVML, PDH) fill it in; process_monitor merges in
     // the rate derived from engines.
     double percent = 0.0;
+    std::unordered_map<std::string, double> percent_by_device;  // Same, per GPU
     std::vector<gpu_engine_time> engines; // For drivers that report cumulative busy time only
 };
 
@@ -73,6 +79,14 @@ inline void add_device_vram(gpu_usage& usage, const std::string& device, uint64_
         return;
     usage.vram_bytes += bytes - known;
     known = bytes;
+}
+
+// Records the utilization of one GPU; the process-wide figure is the busiest GPU
+inline void set_device_percent(gpu_usage& usage, const std::string& device, double percent)
+{   percent = std::clamp(percent, 0.0, 100.0);
+    auto& known = usage.percent_by_device[device];
+    known = std::max(known, percent);
+    usage.percent = std::max(usage.percent, percent);
 }
 
 // Per-process GPU usage of the whole system, keyed by PID
@@ -124,6 +138,91 @@ inline std::optional<double> process_vram_load
     );
 }
 
+// "luid_0x<high>_0x<low>[_phys_<n>]", the Windows adapter that a PDH counter belongs to
+inline std::optional<uint64_t> parse_device_luid(std::string_view device)
+{   constexpr std::string_view prefix = "luid_0x";
+    if (!device.starts_with(prefix))
+        return std::nullopt;
+    device.remove_prefix(prefix.size());
+    const auto hex = [&device](uint64_t& value)
+    {   const auto [end, error] = std::from_chars
+        (   device.data(), device.data() + device.size(), value, 16
+        );
+        if (error != std::errc{})
+            return false;
+        device.remove_prefix(static_cast<std::size_t>(end - device.data()));
+        return true;
+    };
+    uint64_t high = 0;
+    uint64_t low = 0;
+    if
+    (   !hex(high) || !device.starts_with("_0x") || !(device.remove_prefix(3), hex(low))
+    ||  high > 0xffffffffULL || low > 0xffffffffULL
+    )   return std::nullopt;
+    return high << 32 | low;
+}
+
+// How a GPU enumerated by hwinfo can be recognized in gpu_usage
+struct gpu_identity
+{   std::string pci;                      // "dddd:bb:dd.f"; empty when it is not a PCI device
+    std::optional<uint64_t> luid;         // Windows adapter LUID
+};
+
+// Index into gpus of the GPU that a device name of gpu_usage refers to. The
+// device of a system with a single GPU can only be that one, which also covers
+// platforms that name devices in a way hwinfo does not know (macOS).
+inline std::optional<std::size_t> match_gpu
+(   const std::string& device
+,   const std::vector<gpu_identity>& gpus
+)
+{   for (std::size_t i = 0; i < gpus.size(); ++i)
+        if (!gpus[i].pci.empty() && gpus[i].pci == device)
+            return i;
+    if (const auto luid = parse_device_luid(device))
+        for (std::size_t i = 0; i < gpus.size(); ++i)
+            if (gpus[i].luid == luid)
+                return i;
+    if (gpus.size() == 1)
+        return 0;
+    return std::nullopt;
+}
+
+// What a process uses on one GPU
+struct gpu_device_use
+{   std::size_t gpu = 0;                  // Index into the GPUs given to per_gpu_usage()
+    uint64_t vram_bytes = 0;
+    double percent = 0.0;                 // [0, 100]
+};
+
+// The GPUs that a process currently uses (memory or load), in index order.
+// Devices that cannot be matched to a GPU are left out.
+inline std::vector<gpu_device_use> per_gpu_usage
+(   const gpu_usage& usage
+,   const std::vector<gpu_identity>& gpus
+)
+{   std::map<std::size_t, gpu_device_use> merged;
+    const auto entry = [&](const std::string& device) -> gpu_device_use*
+    {   const auto index = match_gpu(device, gpus);
+        if (!index)
+            return nullptr;
+        auto& use = merged[*index];
+        use.gpu = *index;
+        return &use;
+    };
+    for (const auto& [device, bytes] : usage.vram_by_device)
+        if (auto* use = entry(device))
+            use->vram_bytes += bytes;
+    for (const auto& [device, percent] : usage.percent_by_device)
+        if (auto* use = entry(device))
+            use->percent = std::max(use->percent, percent);
+
+    std::vector<gpu_device_use> result;
+    for (const auto& [index, use] : merged)
+        if (use.vram_bytes > 0 || use.percent > 0.0)
+            result.push_back(use);
+    return result;
+}
+
 }   // namespace sysproc
 
 #if defined(_WIN32)
@@ -171,8 +270,8 @@ void update_rates(process_info& process, const prev_sample& previous, double ela
     {   const auto it = previous.gpu_engines.find(engine.id);
         if (it == previous.gpu_engines.end() || engine.seconds < it->second)
             continue;
-        process.gpu.percent = std::max
-        (   process.gpu.percent
+        set_device_percent
+        (   process.gpu, engine.device
         ,   (engine.seconds - it->second) / elapsed_sec * 100.0
         );
     }

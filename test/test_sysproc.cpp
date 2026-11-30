@@ -130,6 +130,70 @@ TEST_CASE("Process GPU utilization is the busiest engine and never exceeds 100%"
     REQUIRE(process.gpu.percent == 0.0);
 }
 
+TEST_CASE("Process GPU utilization is tracked for each GPU")
+{   sysproc::detail::prev_sample previous;
+    previous.start_time_raw = 42;
+    previous.gpu_engines = {{"a/gfx", 0.0}, {"a/compute", 0.0}, {"b/gfx", 0.0}};
+    sysproc::process_info process;
+    process.start_time_raw = 42;
+    process.gpu.engines = {{"a/gfx", 0.25, "a"}, {"a/compute", 0.5, "a"}, {"b/gfx", 0.125, "b"}};
+    sysproc::detail::update_rates(process, previous, 1.0);
+    REQUIRE(process.gpu.percent_by_device.at("a") == 50.0);
+    REQUIRE(process.gpu.percent_by_device.at("b") == 12.5);
+    REQUIRE(process.gpu.percent == 50.0);
+
+    sysproc::gpu_usage direct;
+    sysproc::set_device_percent(direct, "x", 30.0);
+    sysproc::set_device_percent(direct, "y", 250.0);
+    sysproc::set_device_percent(direct, "x", 10.0);
+    REQUIRE(direct.percent_by_device.at("x") == 30.0);
+    REQUIRE(direct.percent_by_device.at("y") == 100.0);
+    REQUIRE(direct.percent == 100.0);
+}
+
+TEST_CASE("GPU devices are matched to the GPUs that hwinfo enumerates")
+{   REQUIRE(sysproc::parse_device_luid("luid_0x00000001_0x0000F5D3_phys_0")
+            == (1ull << 32 | 0xF5D3));
+    REQUIRE(sysproc::parse_device_luid("luid_0x00000000_0x0000f5d3") == 0xF5D3);
+    REQUIRE_FALSE(sysproc::parse_device_luid("0000:03:00.0"));
+    REQUIRE_FALSE(sysproc::parse_device_luid("luid_0x1"));
+    REQUIRE_FALSE(sysproc::parse_device_luid("luid_0x100000000_0x1"));
+
+    const std::vector<sysproc::gpu_identity> gpus
+    {   {"0000:03:00.0", std::nullopt}
+    ,   {"0000:44:00.0", std::nullopt}
+    ,   {"", 0xF5D3}
+    };
+    REQUIRE(sysproc::match_gpu("0000:44:00.0", gpus) == 1);
+    REQUIRE(sysproc::match_gpu("luid_0x00000000_0x0000F5D3_phys_0", gpus) == 2);
+    REQUIRE_FALSE(sysproc::match_gpu("0000:99:00.0", gpus));
+    // Only one GPU can be meant when there is only one, whatever it is called
+    REQUIRE(sysproc::match_gpu("4294969345/gpu", {{"", std::nullopt}}) == 0);
+}
+
+TEST_CASE("A process uses the GPUs where it has memory or load")
+{   const std::vector<sysproc::gpu_identity> gpus
+    {   {"0000:03:00.0", std::nullopt}, {"0000:44:00.0", std::nullopt}
+    ,   {"0000:81:00.0", std::nullopt}
+    };
+    sysproc::gpu_usage usage;
+    sysproc::add_device_vram(usage, "0000:81:00.0", 300);
+    sysproc::add_device_vram(usage, "0000:44:00.0", 0);     // A context, nothing else
+    sysproc::set_device_percent(usage, "0000:03:00.0", 40.0);
+    sysproc::set_device_percent(usage, "0000:81:00.0", 5.0);
+    sysproc::add_device_vram(usage, "0000:99:00.0", 10);    // Not a known GPU
+
+    const auto use = sysproc::per_gpu_usage(usage, gpus);
+    REQUIRE(use.size() == 2);
+    REQUIRE(use[0].gpu == 0);
+    REQUIRE(use[0].vram_bytes == 0);
+    REQUIRE(use[0].percent == 40.0);
+    REQUIRE(use[1].gpu == 2);
+    REQUIRE(use[1].vram_bytes == 300);
+    REQUIRE(use[1].percent == 5.0);
+    REQUIRE(sysproc::per_gpu_usage({}, gpus).empty());
+}
+
 TEST_CASE("Process VRAM load is relative to the total GPU memory")
 {   REQUIRE(sysproc::process_vram_load(256, 1024) == 0.25);
     REQUIRE(sysproc::process_vram_load(2048, 1024) == 1.0);
@@ -271,6 +335,8 @@ TEST_CASE("KFD sysfs reports compute processes of any user")
     REQUIRE(busy.vram_by_device.at("0000:03:00.0") == 1048576);
     REQUIRE(busy.vram_by_device.at("0000:44:00.0") == 2097152);
     REQUIRE(busy.percent == 25.0);
+    REQUIRE(busy.percent_by_device.at("0000:03:00.0") == 25.0);
+    REQUIRE(busy.percent_by_device.at("0000:44:00.0") == 0.0);
 
     const auto& idle = snapshot.processes.at(200);
     REQUIRE(idle.active);

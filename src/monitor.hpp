@@ -35,6 +35,11 @@ struct monitor
             for (const auto& gpu : *gpus)
             {   gpu_samplers_.emplace_back(gpu);
                 gpu_types_.push_back(gpu.type);
+                gpu_identities_.push_back
+                (   {   gpu.pci && gpu.pci->address ? *gpu.pci->address : std::string{}
+                    ,   gpu.luid
+                    }
+                );
             }
         last_snapshot_ = take_snapshot();
         record_history();
@@ -121,12 +126,47 @@ struct monitor
     const circular_buffer_64<std::optional<double>>& process_ram_history() const
     {   return process_ram_history_; }
 
-    // GPU utilization and VRAM share of the selected process, in [0, 1]
-    const circular_buffer_64<std::optional<double>>& process_gpu_history() const
-    {   return process_gpu_history_; }
+    // GPU utilization and VRAM share of the selected process on each GPU, in
+    // [0, 1], oldest sample first. They are empty for an unknown GPU.
+    const circular_buffer_64<std::optional<double>>& process_gpu_history(std::size_t gpu) const
+    {   return gpu < process_gpu_history_.size() ? process_gpu_history_[gpu] : no_history_;
+    }
 
-    const circular_buffer_64<std::optional<double>>& process_vram_history() const
-    {   return process_vram_history_; }
+    const circular_buffer_64<std::optional<double>>& process_vram_history(std::size_t gpu) const
+    {   return gpu < process_vram_history_.size() ? process_vram_history_[gpu] : no_history_;
+    }
+
+    // A GPU that the selected process uses, with its latest values in [0, 1]
+    struct process_gpu
+    {   std::size_t gpu = 0;              // Same index as in snapshot::gpus
+        double load = 0.0;
+        std::optional<double> vram;       // Share of the memory of that GPU, if known
+        bool in_use = false;              // Otherwise it is only in the history
+    };
+
+    // The GPUs to show for the selected process: the ones it uses now and the
+    // ones it used during the last minute, so that a plot does not vanish
+    // while its history is still on screen.
+    std::vector<process_gpu> selected_process_gpus() const
+    {   std::vector<process_gpu> result;
+        const auto* process = selected_process();
+        if (!process)
+            return result;
+        for (auto& values : process_gpu_values(*process))
+        {   const auto positive = [](const auto& history)
+            {   for (std::size_t i = 0; i < history.size(); ++i)
+                    if (history[i] && *history[i] > 0.0)
+                        return true;
+                return false;
+            };
+            if
+            (   values.in_use
+            ||  positive(process_gpu_history(values.gpu))
+            ||  positive(process_vram_history(values.gpu))
+            )   result.push_back(std::move(values));
+        }
+        return result;
+    }
 
     const circular_buffer_64<std::optional<double>>& selected_process_cpu_history() const
     {   return process_cpu_history_; }
@@ -139,6 +179,14 @@ struct monitor
     {   return gpu_samplers_.size();
     }
 
+    // Memory of one GPU that processes can occupy: its dedicated memory or, for
+    // the GPUs that share the system memory, that. Zero while it is unknown.
+    uint64_t gpu_memory_total(std::size_t gpu) const
+    {   if (gpu >= last_snapshot_.gpus.size())
+            return 0;
+        const auto& status = last_snapshot_.gpus[gpu];
+        return status && status->memory_total ? status->memory_total->value : 0;
+    }
     // Memory that processes can occupy on the GPUs: the dedicated memory of
     // all discrete GPUs or, without any, the system memory shared by the
     // others. Zero while it is unknown.
@@ -203,8 +251,10 @@ private:
     {   process_cpu_history_ = {};
         process_system_cpu_history_ = {};
         process_ram_history_ = {};
-        process_gpu_history_ = {};
-        process_vram_history_ = {};
+        process_gpu_history_ = std::vector<circular_buffer_64<std::optional<double>>>
+            (gpu_samplers_.size());
+        process_vram_history_ = std::vector<circular_buffer_64<std::optional<double>>>
+            (gpu_samplers_.size());
     }
 
     void record_history()
@@ -286,14 +336,43 @@ private:
                          / static_cast<double>(total_memory))
                     : std::nullopt
             );
-            process_gpu_history_.push(process.gpu.percent / 100.0);
-            process_vram_history_.push
-            (   sysproc::process_vram_load(process.gpu.vram_bytes, gpu_memory_total())
-            );
+            const auto values = process_gpu_values(process);
+            process_gpu_history_.resize(values.size());
+            process_vram_history_.resize(values.size());
+            for (std::size_t i = 0; i < values.size(); ++i)
+            {   process_gpu_history_[i].push(values[i].load);
+                process_vram_history_[i].push(values[i].vram);
+            }
             return;
         }
     }
 
+    const sysproc::process_info* selected_process() const
+    {   if (!selected_process_pid_)
+            return nullptr;
+        for (const auto& process : last_snapshot_.processes)
+            if (process.pid == *selected_process_pid_)
+                return &process;
+        return nullptr;
+    }
+
+    // The latest values on every GPU, whether the process uses it or not
+    std::vector<process_gpu> process_gpu_values(const sysproc::process_info& process) const
+    {   std::vector<process_gpu> values(gpu_count());
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {   values[i].gpu = i;
+            values[i].vram = sysproc::process_vram_load(0, gpu_memory_total(i));
+        }
+        for (const auto& use : sysproc::per_gpu_usage(process.gpu, gpu_identities_))
+        {   auto& value = values[use.gpu];
+            value.in_use = true;
+            value.load = std::clamp(use.percent / 100.0, 0.0, 1.0);
+            value.vram = sysproc::process_vram_load(use.vram_bytes, gpu_memory_total(use.gpu));
+        }
+        return values;
+    }
+
+    inline static const circular_buffer_64<std::optional<double>> no_history_{};
     clock::time_point last_interval_;
     std::size_t snapshot_generation_ = 0;
     std::unique_ptr<hwinfo::CpuSampler> cpu_sampler_;
@@ -301,6 +380,7 @@ private:
     hwinfo::result<hwinfo::Memory> memory_info_;
     std::vector<hwinfo::GpuSampler> gpu_samplers_;
     std::vector<hwinfo::GpuType> gpu_types_;
+    std::vector<sysproc::gpu_identity> gpu_identities_;
     snapshot last_snapshot_;
     std::vector<circular_buffer_64<double>> cpu_history_;
     circular_buffer_64<std::optional<double>> cpu_total_history_;
@@ -311,6 +391,6 @@ private:
     circular_buffer_64<std::optional<double>> process_cpu_history_;
     circular_buffer_64<std::optional<double>> process_system_cpu_history_;
     circular_buffer_64<std::optional<double>> process_ram_history_;
-    circular_buffer_64<std::optional<double>> process_gpu_history_;
-    circular_buffer_64<std::optional<double>> process_vram_history_;
+    std::vector<circular_buffer_64<std::optional<double>>> process_gpu_history_;
+    std::vector<circular_buffer_64<std::optional<double>>> process_vram_history_;
 };

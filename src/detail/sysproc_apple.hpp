@@ -141,7 +141,8 @@ public:
         while (const io_object_t service = IOIteratorNext(services))
         {   uint64_t entry_id = 0;
             IORegistryEntryGetRegistryEntryID(service, &entry_id);
-            const auto engine_id = std::to_string(entry_id) + "/gpu";
+            const auto device = std::to_string(entry_id);
+            const auto engine_id = device + "/gpu";
 
             std::unordered_map<uint32_t, double> gpu_seconds;
             read_app_usage(service, gpu_seconds);
@@ -150,7 +151,7 @@ public:
             {   auto& usage = snapshot.processes[pid];
                 usage.active = true;
                 if (seconds > 0.0)
-                    usage.engines.push_back({engine_id, seconds});
+                    usage.engines.push_back({engine_id, seconds, device});
             }
             IOObjectRelease(service);
         }

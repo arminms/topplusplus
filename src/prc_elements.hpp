@@ -218,17 +218,50 @@ inline ftxui::Element process_usage_plot
     );
 }
 
+// With several GPUs the plots are told apart by the index that the GPU tab uses
 inline ftxui::Element process_gpu_plot
-(   std::optional<double> gpu_load
+(   std::optional<std::size_t> index
+,   std::optional<double> gpu_load
 ,   std::optional<double> vram_load
 ,   const circular_buffer_64<std::optional<double>>& gpu_history
 ,   const circular_buffer_64<std::optional<double>>& vram_history
 )
-{   return usage_plot
+{   const auto suffix = index ? std::to_string(*index) : std::string{};
+    return usage_plot
     (   std::nullopt
-    ,   {"GPU", gpu_load, &gpu_history, true}
-    ,   {"VRAM", vram_load, &vram_history, false}
+    ,   {"GPU" + suffix, gpu_load, &gpu_history, true}
+    ,   {"VRAM" + suffix, vram_load, &vram_history, false}
     );
+}
+
+// Narrowest a plot is laid out; it is wide enough for its legend
+inline constexpr int process_plot_min_width = 50;
+inline constexpr int process_plot_row_height = 10;
+
+// Plots in as many columns of at least process_plot_min_width as fit in
+// width, with the plots of each row sharing it equally. The rows are filled
+// evenly (4 plots in 3 columns are 2 + 2); only an odd count can leave the
+// last row with fewer plots, which then share the whole width.
+inline ftxui::Element process_plot_grid(ftxui::Elements plots, int width)
+{   using namespace ftxui;
+    const int count = static_cast<int>(plots.size());
+    if (count == 0)
+        return emptyElement();
+    const int columns = std::clamp(width / process_plot_min_width, 1, count);
+    const int rows = (count + columns - 1) / columns;
+    const int per_row = (count + rows - 1) / rows;
+    Elements lines;
+    for (int first = 0; first < count; first += per_row)
+    {   Elements line;
+        for (int i = first; i < std::min(first + per_row, count); ++i)
+            line.push_back(std::move(plots[static_cast<std::size_t>(i)]) | xflex);
+        auto row = hbox(std::move(line));
+        lines.push_back
+        (   rows > 1 ? std::move(row) | size(HEIGHT, EQUAL, process_plot_row_height)
+                     : std::move(row)
+        );
+    }
+    return vbox(std::move(lines));
 }
 
 inline std::string process_time

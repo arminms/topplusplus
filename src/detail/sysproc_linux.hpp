@@ -189,7 +189,7 @@ private:
         for (const auto& [pid, sum] : sums)
         {   auto& usage = out.processes[pid];
             usage.active = true;
-            usage.percent = std::max(usage.percent, sum.first / sum.second);
+            set_device_percent(usage, state.id, sum.first / sum.second);
         }
     }
 
@@ -365,7 +365,7 @@ void collect_drm_usage
             if (existing != usage.engines.end())
                 existing->seconds += seconds;
             else
-                usage.engines.push_back({id, seconds});
+                usage.engines.push_back({id, seconds, client.device});
         }
     }
     for (const auto& [device, bytes] : vram)
@@ -487,10 +487,10 @@ private:
         for (const auto& [device, load] : devices)
         {   add_device_vram(usage, device, load.vram);
             if (load.total > 0)
-                usage.percent = std::max
-                (   usage.percent
-                ,   std::min(100.0, 100.0 * static_cast<double>(load.occupied)
-                                  / static_cast<double>(load.total))
+                set_device_percent
+                (   usage, device
+                ,   100.0 * static_cast<double>(load.occupied)
+                    / static_cast<double>(load.total)
                 );
         }
     }

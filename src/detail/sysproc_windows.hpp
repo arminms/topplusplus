@@ -164,14 +164,14 @@ public:
                     const auto bytes = static_cast<uint64_t>
                     (   std::max<LONGLONG>(value.largeValue, 0)
                     );
-                    usage.vram_bytes += bytes;
+                    add_device_vram(usage, instance.device, bytes);
                     usage.active = usage.active || bytes > 0;
                 }
             );
 
         // The first sample has nothing to compare with
         if (has_engine_ && engine_ready_)
-        {   // Engines of one type add up; the busiest type is the utilization
+        {   // Engines of one type add up; the busiest type is the utilization of a GPU
             std::unordered_map<uint32_t, std::unordered_map<std::string, double>> busy;
             for_each_instance
             (   engine_counter_, PDH_FMT_DOUBLE
@@ -181,12 +181,11 @@ public:
                 }
             );
             for (const auto& [pid, engines] : busy)
-            {   double percent = 0.0;
+            {   auto& usage = snapshot.processes[pid];
                 for (const auto& [engine, load] : engines)
-                    percent = std::max(percent, load);
-                auto& usage = snapshot.processes[pid];
-                usage.percent = std::clamp(percent, 0.0, 100.0);
-                usage.active = usage.active || percent > 0.01;
+                {   set_device_percent(usage, engine.substr(0, engine.find('/')), load);
+                    usage.active = usage.active || load > 0.01;
+                }
             }
         }
         engine_ready_ = true;

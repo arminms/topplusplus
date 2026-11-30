@@ -1014,12 +1014,14 @@ TEST_CASE("Process GPU plot shows GPU and VRAM usage without a PID")
     circular_buffer_64<std::optional<double>> vram_history;
     gpu_history.push(0.5);
     vram_history.push(0.25);
-    const auto legend = [&](std::optional<double> gpu, std::optional<double> vram)
+    const auto legend = [&](std::optional<std::size_t> index,
+                            std::optional<double> gpu, std::optional<double> vram)
     {   auto screen = ftxui::Screen::Create
         (   ftxui::Dimension::Fixed(60), ftxui::Dimension::Fixed(12)
         );
         ftxui::Render
-        (   screen, detail::process_gpu_plot(gpu, vram, gpu_history, vram_history)
+        (   screen
+        ,   detail::process_gpu_plot(index, gpu, vram, gpu_history, vram_history)
         );
         std::string result;
         for (int x = 0; x < screen.dimx(); ++x)
@@ -1028,11 +1030,78 @@ TEST_CASE("Process GPU plot shows GPU and VRAM usage without a PID")
         }
         return result;
     };
-    const auto shown = legend(0.5, 0.25);
+    const auto shown = legend(std::nullopt, 0.5, 0.25);
     REQUIRE(shown.find("# GPU: 50.0% | # VRAM: 25.0%") != std::string::npos);
     REQUIRE(shown.find("PID") == std::string::npos);
-    REQUIRE(legend(std::nullopt, std::nullopt).find("GPU: unavailable | # VRAM: unavailable")
-            != std::string::npos);
+    REQUIRE(legend(std::nullopt, std::nullopt, std::nullopt)
+                .find("GPU: unavailable | # VRAM: unavailable") != std::string::npos);
+    REQUIRE(legend(1, 0.5, 0.25).find("# GPU1: 50.0% | # VRAM1: 25.0%") != std::string::npos);
+}
+
+TEST_CASE("Process plots share the width in columns of a common minimum width")
+{   circular_buffer_64<std::optional<double>> history;
+    const auto grid = [&](std::size_t count, int width, int height)
+    {   ftxui::Elements plots;
+        plots.push_back(detail::process_usage_plot(7, 0.5, 0.25, history, history));
+        for (std::size_t i = 1; i < count; ++i)
+            plots.push_back(detail::process_gpu_plot(i - 1, 0.5, 0.25, history, history));
+        auto screen = ftxui::Screen::Create
+        (   ftxui::Dimension::Fixed(width), ftxui::Dimension::Fixed(height)
+        );
+        ftxui::Render(screen, detail::process_plot_grid(std::move(plots), width));
+        // Where the legends start: the row and column of every plot
+        std::vector<std::pair<int, int>> starts;
+        for (int y = 0; y < height; ++y)
+        {   std::string line;
+            std::vector<int> columns;
+            for (int x = 0; x < width; ++x)
+            {   const auto& character = screen.PixelAt(x, y).character;
+                line += character.empty() ? " " : character.size() > 1 ? "#" : character;
+            }
+            for (const auto marker : {"PID:", "# GPU"})
+                for (auto at = line.find(marker); at != std::string::npos;
+                     at = line.find(marker, at + 1))
+                    columns.push_back(static_cast<int>(at));
+            std::sort(columns.begin(), columns.end());
+            for (const auto column : columns)
+                starts.emplace_back(y, column);
+        }
+        return std::pair{starts, screen};
+    };
+
+    // Only CPU and RAM fill the whole width
+    auto [single, single_screen] = grid(1, 130, 12);
+    REQUIRE(single.size() == 1);
+    REQUIRE(single_screen.PixelAt(129, 0).character == "╮");
+    REQUIRE(single_screen.PixelAt(0, 0).character == "╭");
+
+    // Two plots of equal width, as are three
+    auto [two, two_screen] = grid(2, 130, 12);
+    REQUIRE(two.size() == 2);
+    REQUIRE(two[0].first == two[1].first);
+    REQUIRE(two_screen.PixelAt(64, 0).character == "╮");
+    REQUIRE(two_screen.PixelAt(65, 0).character == "╭");
+    auto [three, three_screen] = grid(3, 150, 12);
+    REQUIRE(three.size() == 3);
+    REQUIRE(three[0].first == three[2].first);
+    REQUIRE(three_screen.PixelAt(49, 0).character == "╮");
+    REQUIRE(three_screen.PixelAt(99, 0).character == "╮");
+
+    // Plots wrap into rows that are filled evenly once a row cannot hold more
+    // than the minimum width: 4 plots in 3 columns are 2 + 2
+    auto [four, four_screen] = grid(4, 150, 24);
+    REQUIRE(four.size() == 4);
+    REQUIRE(four[0].first == four[1].first);
+    REQUIRE(four[2].first == four[3].first);
+    REQUIRE(four[2].first == four[0].first + detail::process_plot_row_height);
+    REQUIRE(four_screen.PixelAt(74, 0).character == "╮");
+    REQUIRE(four_screen.PixelAt(74, detail::process_plot_row_height).character == "╮");
+
+    // A terminal narrower than one plot still shows every plot, one per row
+    auto [narrow, narrow_screen] = grid(3, 45, 32);
+    REQUIRE(narrow.size() == 3);
+    REQUIRE(narrow[1].first == narrow[0].first + detail::process_plot_row_height);
+    REQUIRE(narrow[2].first == narrow[1].first + detail::process_plot_row_height);
 }
 
 TEST_CASE("Deep process tree parents remain collapsible in narrow tables")
