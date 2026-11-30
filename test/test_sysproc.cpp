@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -97,6 +98,14 @@ TEST_CASE("Process rates require matching creation times and monotonic counters"
     process.start_time_raw = 42;
     sysproc::detail::update_rates(process, previous, 0.0);
     REQUIRE(process.cpu_percent == 0.0);
+}
+
+TEST_CASE("Process CPU load scales across available logical CPUs")
+{   REQUIRE(sysproc::process_cpu_load(200.0, false, 0) == 2.0);
+    REQUIRE(sysproc::process_cpu_load(200.0, true, 4) == 0.5);
+    REQUIRE(sysproc::process_cpu_load(200.0, true, 1) == 2.0);
+    REQUIRE_FALSE(sysproc::process_cpu_load(200.0, true, 0));
+    REQUIRE_FALSE(sysproc::process_cpu_load(std::numeric_limits<double>::quiet_NaN(), true, 4));
 }
 
 TEST_CASE("Process monitor captures the current process")

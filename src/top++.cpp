@@ -132,6 +132,7 @@ int main()
                 : 0;
             prc_table = detail::prc_content
             (   monitors().processes, screen.dimx(), total_memory_bytes, &prc_sort
+            ,   monitors().cpu ? monitors().cpu->per_thread.size() : 0
             );
                 prc_generation = monitors.snapshot_generation();
                 prc_width = screen.dimx();
@@ -142,9 +143,10 @@ int main()
             {   for (const auto& process : monitors().processes)
                 {   if (process.pid != *prc_sort.selected_pid)
                         continue;
-                    process_cpu = std::isfinite(process.cpu_percent)
-                        ? std::optional<double>(process.cpu_percent / 100.0)
-                        : std::nullopt;
+                    process_cpu = sysproc::process_cpu_load
+                    (   process.cpu_percent, prc_sort.per_core
+                    ,   monitors().cpu ? monitors().cpu->per_thread.size() : 0
+                    );
                     if (monitors().memory
                         && monitors().memory->total.value > 0)
                         process_ram = static_cast<double>(process.memory_bytes)
@@ -156,7 +158,8 @@ int main()
             (   monitors.selected_process_pid()
             ,   process_cpu
             ,   process_ram
-            ,   monitors.process_cpu_history()
+            ,   prc_sort.per_core ? monitors.process_system_cpu_history()
+                                 : monitors.process_cpu_history()
             ,   monitors.process_ram_history()
             );
             return vbox

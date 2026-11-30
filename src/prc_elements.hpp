@@ -222,9 +222,11 @@ struct prc_sort_state
     bool descending = true;
     std::optional<uint32_t> selected_pid;
     bool tree = false;
+    bool per_core = false;
     std::unordered_map<uint32_t, uint64_t> collapsed;
     std::unordered_map<uint32_t, int> tree_marker_offsets;
     ftxui::Box tree_button;
+    ftxui::Box per_core_button;
     std::array<ftxui::Box, static_cast<std::size_t>(prc_column::count)> headers;
     std::vector<prc_column> visible;
 };
@@ -357,6 +359,11 @@ inline bool prc_sort_click
         || mouse.y != scroll.view.y_min)
         return false;
     if (!sort.visible.empty()
+        && mouse.x >= sort.per_core_button.x_min && mouse.x <= sort.per_core_button.x_max)
+    {   sort.per_core = !sort.per_core;
+        return true;
+    }
+    if (!sort.visible.empty()
         && mouse.x >= sort.tree_button.x_min && mouse.x <= sort.tree_button.x_max)
     {   sort.tree = !sort.tree;
         return true;
@@ -376,6 +383,7 @@ inline ftxui::Element prc_content
 (   const std::vector<sysproc::process_info>& processes, int width
 ,   uint64_t total_memory_bytes = 0
 ,   prc_sort_state* sort = nullptr
+,   std::size_t logical_cpus = 0
 )
 {   using namespace ftxui;
     if (sort)
@@ -398,6 +406,8 @@ inline ftxui::Element prc_content
     bool show_details = width >= 60;
     bool show_state = width >= 100;
     bool show_io = width >= 140;
+    int pid_width = 10;
+    int cpu_width = 8;
     std::vector<std::vector<Element>> rows;
     std::vector<std::string> commands;
     std::vector<int> column_widths;
@@ -427,16 +437,31 @@ inline ftxui::Element prc_content
                 element = std::move(element) | dim;
             row.push_back(std::move(element));
         };
-        cell(prc_column::pid, process ? std::to_string(process->pid) : "PID", 10, true);
+        auto pid = process ? std::to_string(process->pid) : "PID";
+        if (process && static_cast<int>(pid.size()) > pid_width)
+            pid = pid.substr(0, static_cast<std::size_t>(pid_width - 1)) + "…";
+        cell(prc_column::pid, std::move(pid), pid_width, true);
         if (show_details)
             cell(prc_column::user, process ? entry->username : "USER", 8);
         if (show_state)
         {   cell(prc_column::state, process ? sysproc::to_string(process->state) : "STATE", 9);
             cell(prc_column::threads, process ? std::to_string(process->thread_count) : "THR", 10, true);
         }
-        cell(prc_column::cpu, process ? process_number(process->cpu_percent, 8) : "CPU%", 8, true);
+        const auto cpu_load = process
+            ? sysproc::process_cpu_load(process->cpu_percent, sort && sort->per_core, logical_cpus)
+            : std::nullopt;
+        cell
+        (   prc_column::cpu
+        ,   process
+            ?   sort && sort->per_core
+                ? (cpu_load ? process_number(*cpu_load * 100.0, cpu_width) : "--")
+                : process_number(process->cpu_percent, cpu_width)
+            :   "CPU%"
+        ,   cpu_width, true
+        );
         if (process)
-            row.back() = std::move(row.back()) | color(load_color(process->cpu_percent / 100.0));
+            row.back() = std::move(row.back())
+                | color(cpu_load ? load_color(*cpu_load) : Color::Default);
         if (show_details)
         {   cell
             (   prc_column::memory, process
@@ -478,8 +503,8 @@ inline ftxui::Element prc_content
         fixed_width = 2 * static_cast<int>(column_widths.size()) + 1;
         for (const auto column_width : column_widths)
             fixed_width += column_width;
-        // Leave room for "COMMAND [tree]" and a scrollbar.
-        if (!sort || width - fixed_width >= 16)
+        // Leave room for both controls and a scrollbar.
+        if (!sort || width - fixed_width >= 19)
             break;
         if (show_io)
             show_io = false;
@@ -487,6 +512,10 @@ inline ftxui::Element prc_content
             show_state = false;
         else if (show_details)
             show_details = false;
+        else if (pid_width > 3)
+            --pid_width;
+        else if (cpu_width > 4)
+            --cpu_width;
         else
             break;
     }
@@ -499,7 +528,13 @@ inline ftxui::Element prc_content
         {   auto button = text("[tree]") | reflect(sort->tree_button);
             if (sort->tree)
                 button |= inverted;
-            command = hbox({text(std::move(commands[i])), filler(), std::move(button)})
+            auto per_core = text("[per-core]") | reflect(sort->per_core_button);
+            if (sort->per_core)
+                per_core |= inverted;
+            auto label = command_width >= string_width(commands[i]) + 19
+                ? text(std::move(commands[i])) : text("");
+            command = hbox
+                ({std::move(label), filler(), std::move(per_core), text(" "), std::move(button)})
                 | size(WIDTH, LESS_THAN, command_width);
         }
         else

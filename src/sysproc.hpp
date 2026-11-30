@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -62,6 +64,14 @@ struct process_info
     double cpu_time_sec = 0.0;            // Cumulative user + kernel CPU seconds
     double cpu_percent = 0.0;             // Populated by process_monitor (100% = 1 full core)
 };
+
+inline std::optional<double> process_cpu_load
+(   double cpu_percent, bool all_cores, std::size_t logical_cpus
+)
+{   if (!std::isfinite(cpu_percent) || (all_cores && logical_cpus == 0))
+        return std::nullopt;
+    return cpu_percent / 100.0 / (all_cores ? static_cast<double>(logical_cpus) : 1.0);
+}
 
 }   // namespace sysproc
 
