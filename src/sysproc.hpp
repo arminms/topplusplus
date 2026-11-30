@@ -56,12 +56,24 @@ struct gpu_engine_time
 struct gpu_usage
 {   bool active = false;                  // Holds a GPU context, VRAM or has engine load
     uint64_t vram_bytes = 0;              // Dedicated GPU memory, summed over all GPUs
+    std::unordered_map<std::string, uint64_t> vram_by_device;   // See add_device_vram()
     // Utilization in [0, 100] of the busiest engine of the busiest GPU. Drivers
     // that report it directly (NVML, PDH) fill it in; process_monitor merges in
     // the rate derived from engines.
     double percent = 0.0;
     std::vector<gpu_engine_time> engines; // For drivers that report cumulative busy time only
 };
+
+// Records the memory a source reports for one GPU. Different sources can see
+// the same allocations (e.g. the DRM client and the compute driver of AMD),
+// so the larger report of a device wins instead of adding them up.
+inline void add_device_vram(gpu_usage& usage, const std::string& device, uint64_t bytes)
+{   auto& known = usage.vram_by_device[device];
+    if (bytes <= known)
+        return;
+    usage.vram_bytes += bytes - known;
+    known = bytes;
+}
 
 // Per-process GPU usage of the whole system, keyed by PID
 struct gpu_snapshot

@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -185,6 +187,130 @@ TEST_CASE("Process monitor captures the current process")
 }
 
 #if defined(__linux__)
+TEST_CASE("Sources that see the same GPU memory are not added up")
+{   sysproc::gpu_usage usage;
+    sysproc::add_device_vram(usage, "0000:03:00.0", 100);
+    sysproc::add_device_vram(usage, "0000:03:00.0", 80);
+    REQUIRE(usage.vram_bytes == 100);
+    sysproc::add_device_vram(usage, "0000:03:00.0", 150);
+    sysproc::add_device_vram(usage, "0000:44:00.0", 10);
+    REQUIRE(usage.vram_bytes == 160);
+}
+
+TEST_CASE("DRM fdinfo without drm-driver still identifies an amdgpu client")
+{   // Kernels before the DRM core printed drm-driver, drm-pdev and drm-client-id
+    std::istringstream old
+    (   "pasid:\t32770\n"
+        "drm-memory-vram:\t4096 KiB\n"
+        "drm-memory-gtt: \t1 KiB\n"
+        "drm-engine-gfx:\t7 ns\n"
+    );
+    auto client = sysproc::detail::parse_drm_fdinfo(old);
+    REQUIRE(client.valid);
+    REQUIRE(client.id == "pasid32770");
+    REQUIRE(sysproc::detail::drm_vram_bytes(client) == 4ull << 20);
+
+    // A real client id takes precedence wherever pasid is printed
+    std::istringstream current("drm-client-id:\t9\npasid:\t5\n");
+    REQUIRE(sysproc::detail::parse_drm_fdinfo(current).id == "9");
+}
+
+namespace {
+
+struct kfd_tree
+{   std::filesystem::path root = std::filesystem::temp_directory_path()
+        / ("toppp_kfd_" + std::to_string(::getpid()));
+
+    kfd_tree()
+    {   std::filesystem::remove_all(root);
+        std::filesystem::create_directories(root / "proc");
+    }
+    ~kfd_tree()
+    {   std::error_code ec;
+        std::filesystem::remove_all(root, ec);
+    }
+    void write(const std::filesystem::path& file, const std::string& text) const
+    {   std::filesystem::create_directories((root / file).parent_path());
+        std::ofstream(root / file) << text;
+    }
+    // simd_count / simd_per_cu compute units on the PCI function domain:bus:slot.0
+    void gpu(int node, unsigned gpu_id, unsigned bus, unsigned simds) const
+    {   const auto dir = std::filesystem::path("topology/nodes") / std::to_string(node);
+        write(dir / "gpu_id", std::to_string(gpu_id) + "\n");
+        write
+        (   dir / "properties"
+        ,   "simd_count " + std::to_string(simds) + "\nsimd_per_cu 4\n"
+            "location_id " + std::to_string(bus << 8) + "\ndomain 0\n"
+        );
+    }
+};
+
+}
+
+TEST_CASE("KFD sysfs reports compute processes of any user")
+{   kfd_tree tree;
+    tree.write("topology/nodes/0/gpu_id", "0\n");     // The CPU
+    tree.gpu(1, 4242, 0x03, 912);                      // 228 compute units
+    tree.gpu(2, 5353, 0x44, 912);
+    tree.write("proc/100/vram_4242", "1048576\n");
+    tree.write("proc/100/stats_4242/cu_occupancy", "57\n");
+    tree.write("proc/100/vram_5353", "2097152\n");
+    tree.write("proc/100/stats_5353/cu_occupancy", "0\n");
+    tree.write("proc/200/vram_4242", "0\n");         // Context without queues or memory
+    tree.write("proc/200/stats_4242/cu_occupancy", "0\n");
+    tree.write("proc/300/vram_4242", "512\n");        // cu_occupancy is unsupported
+    tree.write("proc/not-a-pid/vram_4242", "1\n");
+
+    sysproc::gpu_snapshot snapshot;
+    sysproc::detail::kfd_sampler(tree.root).sample(snapshot);
+    REQUIRE(snapshot.processes.size() == 3);
+
+    const auto& busy = snapshot.processes.at(100);
+    REQUIRE(busy.active);
+    REQUIRE(busy.vram_bytes == 1048576 + 2097152);
+    REQUIRE(busy.vram_by_device.at("0000:03:00.0") == 1048576);
+    REQUIRE(busy.vram_by_device.at("0000:44:00.0") == 2097152);
+    REQUIRE(busy.percent == 25.0);
+
+    const auto& idle = snapshot.processes.at(200);
+    REQUIRE(idle.active);
+    REQUIRE(idle.vram_bytes == 0);
+    REQUIRE(idle.percent == 0.0);
+
+    const auto& unsupported = snapshot.processes.at(300);
+    REQUIRE(unsupported.active);
+    REQUIRE(unsupported.vram_bytes == 512);
+    REQUIRE(unsupported.percent == 0.0);
+}
+
+TEST_CASE("KFD partitions of one GPU share its device")
+{   kfd_tree tree;
+    tree.gpu(1, 11, 0x03, 400);   // 100 compute units each
+    tree.gpu(2, 12, 0x03, 400);
+    tree.write("proc/7/vram_11", "100\n");
+    tree.write("proc/7/vram_12", "50\n");
+    tree.write("proc/7/stats_11/cu_occupancy", "50\n");
+    tree.write("proc/7/stats_12/cu_occupancy", "0\n");
+
+    sysproc::gpu_snapshot snapshot;
+    sysproc::detail::kfd_sampler(tree.root).sample(snapshot);
+    auto usage = snapshot.processes.at(7);
+    REQUIRE(usage.vram_bytes == 150);
+    REQUIRE(usage.vram_by_device.size() == 1);
+    REQUIRE(usage.percent == 25.0);
+
+    // The DRM client of the same process sees the same memory
+    sysproc::add_device_vram(usage, "0000:03:00.0", 140);
+    REQUIRE(usage.vram_bytes == 150);
+}
+
+TEST_CASE("KFD sampling does nothing on systems without AMD compute")
+{   sysproc::gpu_snapshot snapshot;
+    sysproc::detail::kfd_sampler(std::filesystem::temp_directory_path() / "toppp_no_kfd")
+        .sample(snapshot);
+    REQUIRE(snapshot.processes.empty());
+}
+
 TEST_CASE("DRM fdinfo reports memory and engine time of one client")
 {   std::istringstream amd
     (   "pos:\t0\n"
