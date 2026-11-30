@@ -3,7 +3,11 @@
 //
 #pragma once
 
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <charconv>
 #include <libproc.h>
+#include <memory>
 #include <mach/mach_time.h>
 #include <sys/proc.h>
 #include <sys/proc_info.h>
@@ -78,10 +82,137 @@ std::vector<std::string> get_process_args(pid_t pid, int max_arg_size)
     return args;
 }
 
+// RAII for the retained objects returned by CoreFoundation "Create" functions
+struct cf_release
+{   void operator()(CFTypeRef value) const
+    {   if (value) CFRelease(value);
+    }
+};
+using cf_ptr = std::unique_ptr<const void, cf_release>;
+
+inline
+std::optional<int64_t> cf_integer(CFTypeRef value)
+{   int64_t result = 0;
+    if
+    (   !value
+    ||  CFGetTypeID(value) != CFNumberGetTypeID()
+    ||  !CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt64Type, &result)
+    )   return std::nullopt;
+    return result;
+}
+
+// IOUserClientCreator looks like "pid 123, Safari"
+inline
+std::optional<uint32_t> cf_creator_pid(CFTypeRef value)
+{   char buffer[256]{};
+    if
+    (   !value
+    ||  CFGetTypeID(value) != CFStringGetTypeID()
+    ||  !CFStringGetCString
+        (   static_cast<CFStringRef>(value), buffer, sizeof(buffer), kCFStringEncodingUTF8
+        )
+    )   return std::nullopt;
+
+    std::string_view text(buffer);
+    if (!text.starts_with("pid ")) return std::nullopt;
+    text.remove_prefix(4);
+    uint32_t pid = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), pid);
+    if (error != std::errc{} || pid == 0) return std::nullopt;
+    return pid;
+}
+
+// GPU usage per process through the IOAccelerator services of the I/O
+// Registry: the user clients tell which processes hold a GPU context and
+// AppUsage accumulates their GPU time. Memory is not reported per process.
+class gpu_sampler
+{
+public:
+    gpu_snapshot sample()
+    {   gpu_snapshot snapshot;
+        CFMutableDictionaryRef matching = IOServiceMatching("IOAccelerator");
+        io_iterator_t services = 0;
+        if
+        (   !matching
+        ||  IOServiceGetMatchingServices(kIOMainPortDefault, matching, &services)
+            != KERN_SUCCESS
+        )   return snapshot;
+
+        while (const io_object_t service = IOIteratorNext(services))
+        {   uint64_t entry_id = 0;
+            IORegistryEntryGetRegistryEntryID(service, &entry_id);
+            const auto engine_id = std::to_string(entry_id) + "/gpu";
+
+            std::unordered_map<uint32_t, double> gpu_seconds;
+            read_app_usage(service, gpu_seconds);
+            read_user_clients(service, gpu_seconds);
+            for (const auto& [pid, seconds] : gpu_seconds)
+            {   auto& usage = snapshot.processes[pid];
+                usage.active = true;
+                if (seconds > 0.0)
+                    usage.engines.push_back({engine_id, seconds});
+            }
+            IOObjectRelease(service);
+        }
+        IOObjectRelease(services);
+        return snapshot;
+    }
+
+private:
+    static void read_app_usage
+    (   io_object_t service
+    ,   std::unordered_map<uint32_t, double>& gpu_seconds
+    )
+    {   const cf_ptr usage
+        (   IORegistryEntryCreateCFProperty(service, CFSTR("AppUsage"), kCFAllocatorDefault, 0)
+        );
+        if (!usage || CFGetTypeID(usage.get()) != CFArrayGetTypeID()) return;
+
+        const auto array = static_cast<CFArrayRef>(usage.get());
+        for (CFIndex i = 0; i < CFArrayGetCount(array); ++i)
+        {   const auto item = CFArrayGetValueAtIndex(array, i);
+            if (!item || CFGetTypeID(item) != CFDictionaryGetTypeID()) continue;
+            const auto dictionary = static_cast<CFDictionaryRef>(item);
+
+            std::optional<uint32_t> pid;
+            if (const auto value = cf_integer(CFDictionaryGetValue(dictionary, CFSTR("pid"))))
+                pid = static_cast<uint32_t>(*value);
+            else
+                pid = cf_creator_pid(CFDictionaryGetValue(dictionary, CFSTR("IOUserClientCreator")));
+            if (!pid || *pid == 0) continue;
+
+            // Several APIs (Metal, OpenGL...) of one process accumulate together
+            auto& seconds = gpu_seconds[*pid];
+            if (const auto ns = cf_integer(CFDictionaryGetValue(dictionary, CFSTR("accumulatedGPUTime"))))
+                seconds += static_cast<double>(std::max<int64_t>(*ns, 0)) * 1e-9;
+        }
+    }
+
+    static void read_user_clients
+    (   io_object_t service
+    ,   std::unordered_map<uint32_t, double>& gpu_seconds
+    )
+    {   io_iterator_t children = 0;
+        if (IORegistryEntryGetChildIterator(service, kIOServicePlane, &children) != KERN_SUCCESS)
+            return;
+        while (const io_object_t child = IOIteratorNext(children))
+        {   const cf_ptr creator
+            (   IORegistryEntryCreateCFProperty
+                (   child, CFSTR("IOUserClientCreator"), kCFAllocatorDefault, 0
+                )
+            );
+            if (const auto pid = cf_creator_pid(creator.get()))
+                gpu_seconds.try_emplace(*pid, 0.0);
+            IOObjectRelease(child);
+        }
+        IOObjectRelease(children);
+    }
+};
+
 } // namespace detail
 
 inline
-std::vector<process_info> list_processes()
+std::vector<process_info> list_processes(const gpu_snapshot& gpu = {})
 {   std::vector<process_info> result;
 
     int max_arg_size = 0;
@@ -116,6 +247,9 @@ std::vector<process_info> list_processes()
 
         process_info info;
         info.pid = static_cast<uint32_t>(pid);
+
+        if (const auto it = gpu.processes.find(info.pid); it != gpu.processes.end())
+            info.gpu = it->second;
 
         char name_buf[MAXCOMLEN * 2 + 1]{};
         int name_len = proc_name(pid, name_buf, sizeof(name_buf));

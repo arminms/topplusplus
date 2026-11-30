@@ -74,17 +74,23 @@ inline std::string process_io_rate(double bytes_per_sec, std::size_t width)
     return std::format("{:.1e} {}", value, unit);
 }
 
-inline ftxui::Element process_usage_plot
-(   std::optional<uint32_t> pid
-,   std::optional<double> cpu_load
-,   std::optional<double> ram_load
-,   const circular_buffer_64<std::optional<double>>& cpu_history
-,   const circular_buffer_64<std::optional<double>>& ram_history
+struct plot_series
+{   std::string label;
+    std::optional<double> value;
+    const circular_buffer_64<std::optional<double>>* history;
+    bool load_colored;                    // Shaded by load instead of graph_color
+};
+
+// Plot of two series in [0, 1] with a one-line legend: "<heading> | ■ <label>: <value> | ..."
+inline ftxui::Element usage_plot
+(   std::optional<std::string> heading
+,   plot_series first
+,   plot_series second
 )
 {
     using namespace ftxui;
     auto plot = canvas
-    ([&cpu_history, &ram_history, pid, cpu_load, ram_load](Canvas& c)
+    ([heading = std::move(heading), first, second](Canvas& c)
     {   paint_background(c);
         constexpr int legend_rows = 1;
         constexpr int cell_height = 4;
@@ -104,23 +110,28 @@ inline ftxui::Element process_usage_plot
         {   c.DrawText(legend_x, 0, " | ", [](Cell& cell) { cell.dim = true; });
             legend_x += 6;
         };
-        text(pid ? std::format("PID: {}", *pid) : "PID: unavailable");
+        const auto shade_of = [](const plot_series& series, double value)
+        {   return series.load_colored ? load_color(value) : graph_color;
+        };
+        const auto legend = [&](const plot_series& series)
+        {   const auto color = series.load_colored
+                ? series.value ? load_color(*series.value) : Color::Default
+                : graph_color;
+            c.DrawText(legend_x, 0, "■", color);
+            legend_x += 2;
+            text(" " + series.label + ": ");
+            const auto value = series.value
+                ? std::format("{:.1f}%", *series.value * 100.0) : "unavailable";
+            c.DrawText(legend_x, 0, value, color);
+            legend_x += 2 * string_width(value);
+        };
+        if (heading)
+        {   text(*heading);
+            separator();
+        }
+        legend(first);
         separator();
-        c.DrawText(legend_x, 0, "■", cpu_load ? load_color(*cpu_load) : Color::Default);
-        legend_x += 2;
-        text(" CPU: ");
-        const auto cpu_value = cpu_load
-            ? std::format("{:.1f}%", *cpu_load * 100.0) : "unavailable";
-        c.DrawText(legend_x, 0, cpu_value,
-                   cpu_load ? load_color(*cpu_load) : Color::Default);
-        legend_x += 2 * string_width(cpu_value);
-        separator();
-        c.DrawText(legend_x, 0, "■", graph_color);
-        legend_x += 2;
-        text(" RAM: ");
-        const auto ram_value = ram_load
-            ? std::format("{:.1f}%", *ram_load * 100.0) : "unavailable";
-        c.DrawText(legend_x, 0, ram_value, graph_color);
+        legend(second);
 
         const auto y = [height](double value)
         {   return top + static_cast<int>
@@ -139,8 +150,9 @@ inline ftxui::Element process_usage_plot
         }
 
         const int plot_width = width - axis_px;
-        const auto trace = [&](const auto& history, const auto& shade)
-        {   const std::size_t n = std::min(history.size(), detail::window);
+        const auto trace = [&](const plot_series& series)
+        {   const auto& history = *series.history;
+            const std::size_t n = std::min(history.size(), detail::window);
             std::optional<std::pair<int, int>> previous;
             double previous_value = 0.0;
             for (std::size_t k = 0; k < n; ++k)
@@ -170,27 +182,53 @@ inline ftxui::Element process_usage_plot
                         const auto to = at(i + 1);
                         c.DrawPointLine(from.first, from.second,
                                         to.first, to.second,
-                                        shade(previous_value
+                                        shade_of(series, previous_value
                                             + (*current - previous_value)
                                             * (i + 0.5) / steps));
                     }
                 }
                 else
-                    c.DrawPoint(point.first, point.second, true, shade(*current));
+                    c.DrawPoint(point.first, point.second, true,
+                                shade_of(series, *current));
                 previous = point;
                 previous_value = *current;
             }
         };
-        trace(cpu_history,
-              [](double load) { return load_color(load); });
-        trace(ram_history,
-              [](double) { return graph_color; });
+        trace(first);
+        trace(second);
     }) | flex;
 
     return hbox({text(" "), std::move(plot), text(" ")})
         | border
         | size(HEIGHT, GREATER_THAN, 10)
         | size(HEIGHT, LESS_THAN, 15);
+}
+
+inline ftxui::Element process_usage_plot
+(   std::optional<uint32_t> pid
+,   std::optional<double> cpu_load
+,   std::optional<double> ram_load
+,   const circular_buffer_64<std::optional<double>>& cpu_history
+,   const circular_buffer_64<std::optional<double>>& ram_history
+)
+{   return usage_plot
+    (   pid ? std::format("PID: {}", *pid) : "PID: unavailable"
+    ,   {"CPU", cpu_load, &cpu_history, true}
+    ,   {"RAM", ram_load, &ram_history, false}
+    );
+}
+
+inline ftxui::Element process_gpu_plot
+(   std::optional<double> gpu_load
+,   std::optional<double> vram_load
+,   const circular_buffer_64<std::optional<double>>& gpu_history
+,   const circular_buffer_64<std::optional<double>>& vram_history
+)
+{   return usage_plot
+    (   std::nullopt
+    ,   {"GPU", gpu_load, &gpu_history, true}
+    ,   {"VRAM", vram_load, &vram_history, false}
+    );
 }
 
 inline std::string process_time
@@ -212,7 +250,7 @@ inline std::string process_time
 }
 
 enum class prc_column
-{   pid, user, state, threads, cpu, memory, time, read, write, command, count
+{   pid, user, state, threads, cpu, memory, gpu, vram, time, read, write, command, count
 };
 
 inline constexpr int prc_header_lines = 1;
@@ -262,6 +300,8 @@ inline std::vector<process_row> prc_rows
                 case prc_column::threads: return x.thread_count < y.thread_count;
                 case prc_column::cpu:     return number_less(x.cpu_percent, y.cpu_percent);
                 case prc_column::memory:  return x.memory_bytes < y.memory_bytes;
+                case prc_column::gpu:     return number_less(x.gpu.percent, y.gpu.percent);
+                case prc_column::vram:    return x.gpu.vram_bytes < y.gpu.vram_bytes;
                 case prc_column::time:    return x.start_time < y.start_time;
                 case prc_column::read:    return number_less(x.io_read_bytes_per_sec, y.io_read_bytes_per_sec);
                 case prc_column::write:   return number_less(x.io_write_bytes_per_sec, y.io_write_bytes_per_sec);
@@ -379,11 +419,14 @@ inline bool prc_sort_click
     return false;
 }
 
+// gpu_memory_bytes is empty when no GPU was detected, which hides the GPU
+// columns; it is zero when GPUs exist but their memory is unknown.
 inline ftxui::Element prc_content
 (   const std::vector<sysproc::process_info>& processes, int width
 ,   uint64_t total_memory_bytes = 0
 ,   prc_sort_state* sort = nullptr
 ,   std::size_t logical_cpus = 0
+,   std::optional<uint64_t> gpu_memory_bytes = std::nullopt
 )
 {   using namespace ftxui;
     if (sort)
@@ -406,6 +449,7 @@ inline ftxui::Element prc_content
     bool show_details = width >= 60;
     bool show_state = width >= 100;
     bool show_io = width >= 140;
+    bool show_gpu = gpu_memory_bytes.has_value();
     int pid_width = 10;
     int cpu_width = 8;
     std::vector<std::vector<Element>> rows;
@@ -416,7 +460,8 @@ inline ftxui::Element prc_content
     auto make_row = [&](const process_row* entry)
     {   const auto* process = entry ? entry->process : nullptr;
         std::vector<Element> row;
-        const auto cell = [&](prc_column id, std::string value, int max_width, bool numeric = false)
+        const auto cell = [&](prc_column id, std::string value, int max_width,
+                              bool numeric = false, bool bright = false)
         {   const auto column = row.size();
             if (!process && sort)
             {   sort->visible.push_back(id);
@@ -432,7 +477,7 @@ inline ftxui::Element prc_content
             auto element = text(std::move(value)) | size(WIDTH, LESS_THAN, max_width);
             if (numeric)
                 element = std::move(element) | align_right | xflex_grow_factor(0);
-            if (process && id != prc_column::cpu
+            if (process && !bright
                 && (!sort || sort->selected_pid != process->pid))
                 element = std::move(element) | dim;
             row.push_back(std::move(element));
@@ -457,7 +502,7 @@ inline ftxui::Element prc_content
                 ? (cpu_load ? process_number(*cpu_load * 100.0, cpu_width) : "--")
                 : process_number(process->cpu_percent, cpu_width)
             :   "CPU%"
-        ,   cpu_width, true
+        ,   cpu_width, true, true
         );
         if (process)
             row.back() = std::move(row.back())
@@ -475,8 +520,34 @@ inline ftxui::Element prc_content
                     :   "MEM%"
             ,   9, true
             );
-            cell(prc_column::time, process ? process_time(process->start_time) : "ELAPSED", 10, true);
         }
+        if (show_gpu)
+        {   const bool gpu_active = process && process->gpu.active;
+            cell
+            (   prc_column::gpu
+            ,   process
+                ?   gpu_active ? process_number(process->gpu.percent, 7) : "--"
+                :   "GPU%"
+            ,   7, true, gpu_active
+            );
+            if (gpu_active)
+                row.back() = std::move(row.back())
+                    | color(load_color(process->gpu.percent / 100.0));
+            const auto vram_load = process
+                ? sysproc::process_vram_load(process->gpu.vram_bytes, *gpu_memory_bytes)
+                : std::nullopt;
+            cell
+            (   prc_column::vram
+            ,   process
+                ?   vram_load && process->gpu.vram_bytes > 0
+                    ?   process_number(*vram_load * 100.0, 7)
+                    :   "--"
+                :   "VRAM%"
+            ,   7, true
+            );
+        }
+        if (show_details)
+            cell(prc_column::time, process ? process_time(process->start_time) : "ELAPSED", 10, true);
         if (show_io)
         {   cell(prc_column::read, process ? process_io_rate(process->io_read_bytes_per_sec, 12) : "IO/R", 12, true);
             cell(prc_column::write, process ? process_io_rate(process->io_write_bytes_per_sec, 12) : "IO/W", 12, true);
@@ -510,6 +581,8 @@ inline ftxui::Element prc_content
             show_io = false;
         else if (show_state)
             show_state = false;
+        else if (show_gpu)
+            show_gpu = false;
         else if (show_details)
             show_details = false;
         else if (pid_width > 3)

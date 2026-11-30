@@ -10,6 +10,8 @@
     #define NOMINMAX
 #endif
 #include <windows.h>
+#include <pdh.h>
+#include <pdhmsg.h>
 #include <psapi.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
@@ -72,6 +74,169 @@ inline time_point windows_ticks_to_unix_time(uint64_t win_100ns)
     uint64_t unix_us = (win_100ns - kEpochDiff100ns) / 10ULL;
     return time_point{std::chrono::microseconds(unix_us)};
 }
+
+// PDH instance of a GPU counter:
+// "pid_<pid>_luid_0x<high>_0x<low>_phys_<n>[_eng_<n>_engtype_<type>]"
+struct pdh_gpu_instance
+{   uint32_t pid = 0;
+    std::string device;                   // "luid_..._phys_<n>"
+    std::string engine_type;              // Empty for memory counters
+};
+
+inline std::optional<pdh_gpu_instance> parse_pdh_gpu_instance
+(   std::wstring_view name
+)
+{   if (!name.starts_with(L"pid_")) return std::nullopt;
+    name.remove_prefix(4);
+    const auto separator = name.find(L'_');
+    if (separator == std::wstring_view::npos || separator == 0) return std::nullopt;
+
+    pdh_gpu_instance instance;
+    for (const wchar_t digit : name.substr(0, separator))
+    {   if (digit < L'0' || digit > L'9') return std::nullopt;
+        instance.pid = instance.pid * 10 + static_cast<uint32_t>(digit - L'0');
+    }
+    if (instance.pid == 0) return std::nullopt;
+
+    const auto rest = name.substr(separator + 1);
+    const auto engine = rest.find(L"_eng_");
+    const auto device = rest.substr(0, engine);
+    instance.device = wide_to_utf8(device.data(), static_cast<int>(device.size()));
+    constexpr std::wstring_view type_marker = L"_engtype_";
+    if (const auto type = rest.find(type_marker); type != std::wstring_view::npos)
+    {   const auto engine_type = rest.substr(type + type_marker.size());
+        instance.engine_type = wide_to_utf8
+        (   engine_type.data(), static_cast<int>(engine_type.size())
+        );
+    }
+    return instance;
+}
+
+// GPU usage per process through the "GPU Process Memory" and "GPU Engine"
+// performance counters (Windows 10 1709+); the query is kept open so the rate
+// counters have a previous sample to compare with.
+class gpu_sampler
+{
+public:
+    gpu_sampler()
+    {   if (PdhOpenQueryW(nullptr, 0, &query_) != ERROR_SUCCESS)
+        {   query_ = nullptr;
+            return;
+        }
+        has_memory_ = PdhAddEnglishCounterW
+        (   query_
+        ,   L"\\GPU Process Memory(*)\\Dedicated Usage"
+        ,   0
+        ,   &memory_counter_
+        )   == ERROR_SUCCESS;
+        has_engine_ = PdhAddEnglishCounterW
+        (   query_
+        ,   L"\\GPU Engine(*)\\Utilization Percentage"
+        ,   0
+        ,   &engine_counter_
+        )   == ERROR_SUCCESS;
+        if (has_memory_ || has_engine_)
+            PdhCollectQueryData(query_);
+        else
+        {   PdhCloseQuery(query_);
+            query_ = nullptr;
+        }
+    }
+
+    ~gpu_sampler()
+    {   if (query_)
+            PdhCloseQuery(query_);
+    }
+
+    gpu_sampler(const gpu_sampler&) = delete;
+    gpu_sampler& operator=(const gpu_sampler&) = delete;
+
+    gpu_snapshot sample()
+    {   gpu_snapshot snapshot;
+        if (!query_ || PdhCollectQueryData(query_) != ERROR_SUCCESS)
+            return snapshot;
+
+        if (has_memory_)
+            for_each_instance
+            (   memory_counter_, PDH_FMT_LARGE
+            ,   [&](const pdh_gpu_instance& instance, const PDH_FMT_COUNTERVALUE& value)
+                {   auto& usage = snapshot.processes[instance.pid];
+                    const auto bytes = static_cast<uint64_t>
+                    (   std::max<LONGLONG>(value.largeValue, 0)
+                    );
+                    usage.vram_bytes += bytes;
+                    usage.active = usage.active || bytes > 0;
+                }
+            );
+
+        // The first sample has nothing to compare with
+        if (has_engine_ && engine_ready_)
+        {   // Engines of one type add up; the busiest type is the utilization
+            std::unordered_map<uint32_t, std::unordered_map<std::string, double>> busy;
+            for_each_instance
+            (   engine_counter_, PDH_FMT_DOUBLE
+            ,   [&](const pdh_gpu_instance& instance, const PDH_FMT_COUNTERVALUE& value)
+                {   busy[instance.pid][instance.device + '/' + instance.engine_type]
+                    += value.doubleValue;
+                }
+            );
+            for (const auto& [pid, engines] : busy)
+            {   double percent = 0.0;
+                for (const auto& [engine, load] : engines)
+                    percent = std::max(percent, load);
+                auto& usage = snapshot.processes[pid];
+                usage.percent = std::clamp(percent, 0.0, 100.0);
+                usage.active = usage.active || percent > 0.01;
+            }
+        }
+        engine_ready_ = true;
+        return snapshot;
+    }
+
+private:
+    template <typename Visit>
+    static void for_each_instance(PDH_HCOUNTER counter, DWORD format, Visit&& visit)
+    {   DWORD size = 0;
+        DWORD count = 0;
+        PDH_STATUS status = PdhGetFormattedCounterArrayW
+        (   counter, format, &size, &count, nullptr
+        );
+        if (status != PDH_MORE_DATA) return;
+
+        // PDH_FMT_COUNTERVALUE_ITEM_W needs 8-byte alignment; the list can
+        // also grow between the size query and the call itself.
+        std::vector<uint64_t> buffer;
+        for (int attempt = 0; status == PDH_MORE_DATA && attempt < 4; ++attempt)
+        {   buffer.assign((size + sizeof(uint64_t) - 1) / sizeof(uint64_t), 0);
+            size = static_cast<DWORD>(buffer.size() * sizeof(uint64_t));
+            status = PdhGetFormattedCounterArrayW
+            (   counter, format, &size, &count
+            ,   reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data())
+            );
+        }
+        if (status != ERROR_SUCCESS) return;
+
+        const auto* items = reinterpret_cast<const PDH_FMT_COUNTERVALUE_ITEM_W*>
+        (   buffer.data()
+        );
+        for (DWORD i = 0; i < count; ++i)
+        {   const auto& value = items[i].FmtValue;
+            if
+            (   value.CStatus != PDH_CSTATUS_VALID_DATA
+            &&  value.CStatus != PDH_CSTATUS_NEW_DATA
+            )   continue;
+            if (const auto instance = parse_pdh_gpu_instance(items[i].szName))
+                visit(*instance, value);
+        }
+    }
+
+    PDH_HQUERY query_ = nullptr;
+    PDH_HCOUNTER memory_counter_ = nullptr;
+    PDH_HCOUNTER engine_counter_ = nullptr;
+    bool has_memory_ = false;
+    bool has_engine_ = false;
+    bool engine_ready_ = false;
+};
 
 inline std::unordered_map<uint32_t, process_state> get_windows_process_states()
 {   std::unordered_map<uint32_t, process_state> states;
@@ -399,7 +564,7 @@ std::vector<std::string> get_process_args(HANDLE hProcess)
 } // namespace detail
 
 inline
-std::vector<process_info> list_processes()
+std::vector<process_info> list_processes(const gpu_snapshot& gpu = {})
 {   std::vector<process_info> result;
     const auto state_map = detail::get_windows_process_states();
 
@@ -418,6 +583,9 @@ std::vector<process_info> list_processes()
             info.ppid = static_cast<uint32_t>(entry.th32ParentProcessID);
             info.thread_count = static_cast<uint32_t>(entry.cntThreads);
             info.name = detail::wide_to_utf8(entry.szExeFile);
+
+            if (const auto it = gpu.processes.find(info.pid); it != gpu.processes.end())
+                info.gpu = it->second;
 
             auto st_it = state_map.find(info.pid);
             if (st_it != state_map.end())

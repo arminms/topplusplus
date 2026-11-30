@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -45,6 +46,31 @@ inline const char* to_string(process_state state) noexcept
     }
 }
 
+// Cumulative busy time of one GPU engine (graphics, compute, video decode...)
+struct gpu_engine_time
+{   std::string id;                       // "<device>/<engine>", unique across all GPUs
+    double seconds = 0.0;                 // Already divided by the number of identical engines
+};
+
+// What one process uses on all the GPUs of the system
+struct gpu_usage
+{   bool active = false;                  // Holds a GPU context, VRAM or has engine load
+    uint64_t vram_bytes = 0;              // Dedicated GPU memory, summed over all GPUs
+    // Utilization in [0, 100] of the busiest engine of the busiest GPU. Drivers
+    // that report it directly (NVML, PDH) fill it in; process_monitor merges in
+    // the rate derived from engines.
+    double percent = 0.0;
+    std::vector<gpu_engine_time> engines; // For drivers that report cumulative busy time only
+};
+
+// Per-process GPU usage of the whole system, keyed by PID
+struct gpu_snapshot
+{   std::unordered_map<uint32_t, gpu_usage> processes;
+    // GPUs that a vendor library has already reported completely; generic
+    // sources (DRM fdinfo) skip them to avoid counting the same memory twice.
+    std::unordered_set<std::string> devices;
+};
+
 struct process_info
 {   uint32_t pid = 0;
     uint32_t ppid = 0;
@@ -63,6 +89,7 @@ struct process_info
     double io_write_bytes_per_sec = 0.0;  // Populated by process_monitor
     double cpu_time_sec = 0.0;            // Cumulative user + kernel CPU seconds
     double cpu_percent = 0.0;             // Populated by process_monitor (100% = 1 full core)
+    gpu_usage gpu;                        // gpu.percent is completed by process_monitor
 };
 
 inline std::optional<double> process_cpu_load
@@ -71,6 +98,18 @@ inline std::optional<double> process_cpu_load
 {   if (!std::isfinite(cpu_percent) || (all_cores && logical_cpus == 0))
         return std::nullopt;
     return cpu_percent / 100.0 / (all_cores ? static_cast<double>(logical_cpus) : 1.0);
+}
+
+// Fraction in [0, 1] of the GPU memory that a process occupies
+inline std::optional<double> process_vram_load
+(   uint64_t vram_bytes, uint64_t total_vram_bytes
+)
+{   if (total_vram_bytes == 0)
+        return std::nullopt;
+    return std::min
+    (   1.0
+    ,   static_cast<double>(vram_bytes) / static_cast<double>(total_vram_bytes)
+    );
 }
 
 }   // namespace sysproc
@@ -94,6 +133,7 @@ struct prev_sample
     double cpu_time_sec = 0.0;
     uint64_t io_read_bytes = 0;
     uint64_t io_write_bytes = 0;
+    std::unordered_map<std::string, double> gpu_engines;
 };
 
 inline
@@ -115,6 +155,16 @@ void update_rates(process_info& process, const prev_sample& previous, double ela
         process.io_write_bytes_per_sec
         =   static_cast<double>(process.io_write_bytes - previous.io_write_bytes)
         /   elapsed_sec;
+    for (const auto& engine : process.gpu.engines)
+    {   const auto it = previous.gpu_engines.find(engine.id);
+        if (it == previous.gpu_engines.end() || engine.seconds < it->second)
+            continue;
+        process.gpu.percent = std::max
+        (   process.gpu.percent
+        ,   (engine.seconds - it->second) / elapsed_sec * 100.0
+        );
+    }
+    process.gpu.percent = std::clamp(process.gpu.percent, 0.0, 100.0);
 }
 
 } // namespace detail
@@ -125,7 +175,7 @@ class process_monitor
 public:
     std::vector<process_info> sample()
     {   auto now = std::chrono::steady_clock::now();
-        auto procs = list_processes();
+        auto procs = list_processes(gpu_sampler_.sample());
 
         std::unordered_map<uint32_t, detail::prev_sample> current_samples;
         current_samples.reserve(procs.size());
@@ -139,8 +189,11 @@ public:
             {   p.start_time_raw,
                 p.cpu_time_sec,
                 p.io_read_bytes,
-                p.io_write_bytes
+                p.io_write_bytes,
+                {}
             };
+            for (const auto& engine : p.gpu.engines)
+                current_samples[p.pid].gpu_engines[engine.id] = engine.seconds;
 
             if (has_prev_ && elapsed_sec > 0.0)
             {   auto it = prev_samples_.find(p.pid);
@@ -156,6 +209,7 @@ public:
     }
 
 private:
+    detail::gpu_sampler gpu_sampler_;
     bool has_prev_ = false;
     std::chrono::steady_clock::time_point prev_time_;
     std::unordered_map<uint32_t, detail::prev_sample> prev_samples_;
@@ -166,6 +220,8 @@ enum class sort_by : uint8_t
     name,
     cpu_percent,
     cpu_time,
+    gpu_percent,
+    gpu_memory,
     memory,
     io_read_rate,
     io_write_rate,
@@ -200,6 +256,10 @@ void sort_processes
                 return a.cpu_percent < b.cpu_percent;
             case sort_by::cpu_time:
                 return a.cpu_time_sec < b.cpu_time_sec;
+            case sort_by::gpu_percent:
+                return a.gpu.percent < b.gpu.percent;
+            case sort_by::gpu_memory:
+                return a.gpu.vram_bytes < b.gpu.vram_bytes;
             case sort_by::memory:
                 return a.memory_bytes < b.memory_bytes;
             case sort_by::io_read_rate:

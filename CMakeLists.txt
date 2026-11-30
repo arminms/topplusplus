@@ -94,6 +94,19 @@ if(NOT lfreist-hwinfo_FOUND)
     FetchContent_MakeAvailable(hwinfo)
 endif()
 
+## system libraries used by the process monitor
+#
+# Windows: shell32/psapi/advapi32 for process details, pdh for the GPU counters.
+# macOS: IOKit for the GPU clients. Linux: dlopen() for NVML.
+#
+if(WIN32)
+  set(TOPPP_SYSTEM_LIBRARIES shell32 psapi advapi32 pdh)
+elseif(APPLE)
+  set(TOPPP_SYSTEM_LIBRARIES "-framework IOKit" "-framework CoreFoundation")
+else()
+  set(TOPPP_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS})
+endif()
+
 ## add unit tests
 #
 if(${TOPPP_ENABLE_TESTS})
@@ -102,10 +115,7 @@ if(${TOPPP_ENABLE_TESTS})
 endif()
 
 add_executable(top++ src/top++.cpp)
-target_link_libraries(top++ PRIVATE ftxui::ftxui lfreist-hwinfo::hwinfo)
-if(WIN32)
-  target_link_libraries(top++ PRIVATE shell32 psapi advapi32)
-endif()
+target_link_libraries(top++ PRIVATE ftxui::ftxui lfreist-hwinfo::hwinfo ${TOPPP_SYSTEM_LIBRARIES})
 target_compile_features(top++ INTERFACE cxx_std_23)
 set_target_properties(top++ PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
