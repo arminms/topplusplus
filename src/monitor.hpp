@@ -27,8 +27,21 @@ struct monitor
         // std::vector<std::pair<std::filesystem::path, hwinfo::result<hwinfo::DiskSpace>>> disks;
     };
 
-    explicit monitor(std::optional<clock::time_point> start = std::nullopt)
-    :   cpu_sampler_(std::make_unique<hwinfo::CpuSampler>())
+    using milliseconds = std::chrono::milliseconds;
+
+    static constexpr milliseconds min_interval{1000};
+    static constexpr milliseconds default_interval{2000};
+    static constexpr milliseconds max_interval{15000};
+
+    // The update interval is clamped to [min_interval, max_interval]. Plots
+    // show the last 60 seconds whatever the interval is, and the histories
+    // never hold more than their capacity of samples.
+    explicit monitor
+    (   milliseconds interval = default_interval
+    ,   std::optional<clock::time_point> start = std::nullopt
+    )
+    :   interval_(std::clamp(interval, min_interval, max_interval))
+    ,   cpu_sampler_(std::make_unique<hwinfo::CpuSampler>())
     ,   memory_info_(hwinfo::memory())
     {   const auto gpus = hwinfo::gpus();
         if (gpus)
@@ -46,13 +59,21 @@ struct monitor
         last_interval_ = start.value_or(clock::now());
     }
 
+    milliseconds interval() const
+    {   return interval_;
+    }
+
+    // Time between two samples, as plots place them on their 60 s time axis
+    double interval_seconds() const
+    {   return std::chrono::duration<double>(interval_).count();
+    }
+
     void tick(clock::time_point now = clock::now())
-    {   const auto intervals = std::chrono::duration_cast<std::chrono::seconds>
-        (now - last_interval_);
-        if (intervals >= std::chrono::seconds{1})
+    {   const auto intervals = (now - last_interval_) / interval_;
+        if (intervals >= 1)
         {   // Keep the cadence anchored instead of accumulating frame delays.
-            last_interval_ += intervals;
-            if (intervals > std::chrono::seconds{1})
+            last_interval_ += intervals * interval_;
+            if (intervals > 1)
                 clear_history();
             last_snapshot_ = take_snapshot();
             record_history();
@@ -373,6 +394,7 @@ private:
     }
 
     inline static const circular_buffer_64<std::optional<double>> no_history_{};
+    milliseconds interval_;
     clock::time_point last_interval_;
     std::size_t snapshot_generation_ = 0;
     std::unique_ptr<hwinfo::CpuSampler> cpu_sampler_;

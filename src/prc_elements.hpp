@@ -87,11 +87,12 @@ inline ftxui::Element usage_plot
 (   std::optional<uint32_t> pid
 ,   plot_series first
 ,   plot_series second
+,   double interval = 1.0
 )
 {
     using namespace ftxui;
     auto plot = canvas
-    ([pid, first, second](Canvas& c)
+    ([pid, first, second, interval](Canvas& c)
     {   paint_background(c);
         constexpr int legend_rows = 1;
         constexpr int cell_height = 4;
@@ -164,7 +165,7 @@ inline ftxui::Element usage_plot
         const int plot_width = width - axis_px;
         const auto trace = [&](const plot_series& series)
         {   const auto& history = *series.history;
-            const std::size_t n = std::min(history.size(), detail::window);
+            const std::size_t n = detail::visible_samples(history.size(), interval);
             std::optional<std::pair<int, int>> previous;
             double previous_value = 0.0;
             for (std::size_t k = 0; k < n; ++k)
@@ -174,7 +175,8 @@ inline ftxui::Element usage_plot
                     continue;
                 }
                 const int x = width - 1 - static_cast<int>
-                    (std::lround(double(n - 1 - k) * (plot_width - 1)
+                    (std::lround(detail::sample_slots(n - 1 - k, interval)
+                                  * (plot_width - 1)
                                   / (detail::window - 1)));
                 const std::pair<int, int> point{x, y(*current)};
                 if (previous)
@@ -222,11 +224,13 @@ inline ftxui::Element process_usage_plot
 ,   std::optional<double> ram_load
 ,   const circular_buffer_64<std::optional<double>>& cpu_history
 ,   const circular_buffer_64<std::optional<double>>& ram_history
+,   double interval = 1.0
 )
 {   return usage_plot
     (   pid
     ,   {"CPU", cpu_load, &cpu_history, true}
     ,   {"RAM", ram_load, &ram_history, false}
+    ,   interval
     );
 }
 
@@ -238,12 +242,14 @@ inline ftxui::Element process_gpu_plot
 ,   std::optional<double> vram_load
 ,   const circular_buffer_64<std::optional<double>>& gpu_history
 ,   const circular_buffer_64<std::optional<double>>& vram_history
+,   double interval = 1.0
 )
 {   const auto suffix = index ? std::to_string(*index) : std::string{};
     return usage_plot
     (   pid
     ,   {"GPU" + suffix, gpu_load, &gpu_history, true}
     ,   {"VRAM" + suffix, vram_load, &vram_history, false}
+    ,   interval
     );
 }
 

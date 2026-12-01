@@ -20,7 +20,21 @@
 
 namespace detail {
 
+// Plots show the last `window` seconds, with the newest sample at the right edge
 constexpr std::size_t window = 60;
+
+// Number of samples, taken `interval` seconds apart, that fit in the window
+inline std::size_t visible_samples(std::size_t size, double interval = 1.0)
+{   return std::min
+    (   size, static_cast<std::size_t>((window - 1) / interval) + 1
+    );
+}
+
+// Distance of a sample from the right edge of the window, in window slots
+// (one per second), when it is `age` samples older than the newest.
+inline double sample_slots(std::size_t age, double interval = 1.0)
+{   return static_cast<double>(age) * interval;
+}
 
 // Colors used in the UI. They must be consolidated in a theme class or struct,
 // but for now they are just free constants defined here.
@@ -87,11 +101,12 @@ ftxui::Element plot_2d_mesh
 ,   DrawLegend draw_legend
 ,   std::string axis_label
 ,   std::string time_label
+,   double interval = 1.0
 )
 {   using namespace ftxui;
-    const std::size_t n = std::min(sample_count, window);
+    const std::size_t n = visible_samples(sample_count, interval);
     auto plot = canvas
-    (   [sample_count, n, sample_value, legend_rows, draw_legend
+    (   [sample_count, n, interval, sample_value, legend_rows, draw_legend
         ,   axis_label = std::move(axis_label)
         ,   time_label = std::move(time_label)
         ](Canvas& c)
@@ -177,26 +192,34 @@ ftxui::Element plot_2d_mesh
                 return;
             }
 
-            // One (load, memory) pair per window slot, the newest in the last
-            std::vector<std::optional<std::pair<double, double>>> series(window);
+            // The (load, memory) pairs of the visible samples, oldest first
+            std::vector<std::optional<std::pair<double, double>>> series(n);
             for (std::size_t k = 0; k < n; ++k)
             {   const auto sample = sample_value(sample_count - n + k);
                 if (sample)
-                    series[window - n + k] = std::pair
+                    series[k] = std::pair
                     {   std::clamp(sample->first, 0.0, 1.0)
                     ,   std::clamp(sample->second, 0.0, 1.0)
                     };
             }
+            const auto at = [&](long index)
+                -> std::optional<std::pair<double, double>>
+            {   return index >= 0 && index < static_cast<long>(n)
+                ?   series[index]
+                :   std::nullopt
+                ;
+            };
 
-            // Resample the series onto the mesh columns
+            // Resample the series onto the mesh columns, by time
             std::vector<double> surface(cols * rows, 0.0);
             for (int col = 0; col < cols; ++col)
             {   const double pos = double(col) * (window - 1) / (cols - 1);
-                const auto lo = static_cast<std::size_t>(pos);
-                const auto hi = std::min(lo + 1, window - 1);
-                const double t = pos - lo;
-                const auto& a = series[lo];
-                const auto& b = series[hi];
+                const double index
+                =   double(n - 1) - ((window - 1) - pos) / interval;
+                const double lo = std::floor(index);
+                const double t = index - lo;
+                const auto a = at(static_cast<long>(lo));
+                const auto b = at(static_cast<long>(lo) + 1);
                 std::optional<std::pair<double, double>> point;
                 if (a && b)
                     point = std::pair
@@ -263,6 +286,7 @@ ftxui::Element plot_2d_mesh
 ,   History const& history
 ,   LoadValue load_value
 ,   MemoryValue memory_value
+,   double interval = 1.0
 )
 {   return plot_2d_mesh
     (   std::move(title), history.size()
@@ -282,6 +306,7 @@ ftxui::Element plot_2d_mesh
     ,   [](ftxui::Canvas&) {}
     ,   ""
     ,   ""
+    ,   interval
     );
 }
 

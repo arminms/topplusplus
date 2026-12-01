@@ -3,6 +3,10 @@
 #
 cmake_minimum_required(VERSION 3.25.2...4.4.0)
 
+## Set default build type to Release if none was specified
+#
+include(cmake/BuildType.cmake)
+
 ## life is about choices...
 #
 option(TOPPP_ENABLE_TESTS "Enable the unit tests ?" OFF)

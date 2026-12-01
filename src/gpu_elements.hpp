@@ -41,11 +41,13 @@ ftxui::Element gpu_plot_legend
 ,   Value value
 ,   bool left_separator = true
 ,   int min_height = 8
+,   double interval = 1.0
 )
 {   using namespace ftxui;
-    const std::size_t n = std::min(history.size(), window);
+    const std::size_t n = visible_samples(history.size(), interval);
     auto plot = canvas
-    (   [&history, n, value, current_load, name = std::move(name)](Canvas& c)
+    (   [&history, n, interval, value, current_load, name = std::move(name)]
+        (Canvas& c)
         {   paint_background(c);
             constexpr int cell_height = 4;
             constexpr int top = cell_height;
@@ -93,10 +95,11 @@ ftxui::Element gpu_plot_legend
             if (!n)
                 return;
             const int plot_width = width - axis_px;
-            const auto x = [width, plot_width, n](std::size_t k)
+            const auto x = [width, plot_width, n, interval](std::size_t k)
             {   return width - 1 - static_cast<int>
                 (   std::lround
-                    (   double(n - 1 - k) * (plot_width - 1) / (window - 1)
+                    (   sample_slots(n - 1 - k, interval) * (plot_width - 1)
+                    /   (window - 1)
                     )
                 );
             };
@@ -154,11 +157,12 @@ ftxui::Element gpu_plot_load_n_memory
 ,   circular_buffer_64<hwinfo::result<hwinfo::GpuStatus>> const& history
 ,   LoadValue load_value
 ,   MemoryValue memory_value
+,   double interval = 1.0
 )
 {   using namespace ftxui;
-    const std::size_t n = std::min(history.size(), window);
+    const std::size_t n = visible_samples(history.size(), interval);
     auto plot = canvas
-    (   [   &history, n, load_value, memory_value, current_load
+    (   [   &history, n, interval, load_value, memory_value, current_load
         ,   load_name = std::move(load_name)
         ,   memory_name = std::move(memory_name)
         ,   memory_percent = std::move(memory_percent)
@@ -223,10 +227,10 @@ ftxui::Element gpu_plot_load_n_memory
             if (!n)
                 return;
             const int plot_width = width - axis_px;
-            const auto x = [width, plot_width, n](std::size_t k)
+            const auto x = [width, plot_width, n, interval](std::size_t k)
             {   return width - 1 - static_cast<int>
                 (   std::lround
-                    (   double(n - 1 - k) * (plot_width - 1)
+                    (   sample_slots(n - 1 - k, interval) * (plot_width - 1)
                     /   (window - 1)
                     )
                 );
@@ -427,13 +431,14 @@ inline ftxui::Element gpu_content
             (   load_name
             ,   status ? status->utilization : std::nullopt
             ,   memory_name, memory_percent, history, load, memory_load
+            ,   mon.interval_seconds()
             )
         );
     else if (has_load)
         plots.push_back
         (   gpu_plot_legend
             (   load_name, status ? status->utilization : std::nullopt
-            ,   history, load, false, 15
+            ,   history, load, false, 15, mon.interval_seconds()
             )
         );
     else if (has_memory_load)
@@ -446,7 +451,7 @@ inline ftxui::Element gpu_content
                         / static_cast<double>(total_memory->value)
                     )
                 :   std::nullopt
-            ,   history, memory_load, false, 15
+            ,   history, memory_load, false, 15, mon.interval_seconds()
             )
         );
     const bool has_plots = !plots.empty();
@@ -496,7 +501,7 @@ inline ftxui::Element gpu_content
             ,   has_video_load
                 ?   gpu_plot_legend
                 (   "Video Encode/Decode", status ? status->video_utilization : std::nullopt
-                ,   history, video_load
+                ,   history, video_load, true, 8, mon.interval_seconds()
                 )
                 |   size(WIDTH, GREATER_THAN, 24)
                 |   flex

@@ -138,6 +138,7 @@ struct plot_geometry
 {   static constexpr int px_w = graph_cols * 2;
     static constexpr int px_h = graph_rows * 4;
     std::size_t n;
+    double interval = 1.0;      // Seconds between samples
 
     int y(double load) const
     {   return static_cast<int>
@@ -147,7 +148,7 @@ struct plot_geometry
     int x(std::size_t k) const
     {   const double step = double(px_w - 1) / (window - 1);
         return static_cast<int>
-        (   std::lround((px_w - 1) - (n - 1 - k) * step)
+        (   std::lround((px_w - 1) - sample_slots(n - 1 - k, interval) * step)
         );
     }
 };
@@ -175,9 +176,9 @@ ftxui::Elements plot_socket
     ;   ++i
     )
     {   const auto& h = history[i];
-        const std::size_t n = std::min(h.size(), window);
+        const std::size_t n = visible_samples(h.size(), mon.interval_seconds());
         const double now = n ? h[h.size() - 1] : 0.0;
-        plot_geometry geo{n};
+        plot_geometry geo{n, mon.interval_seconds()};
         Canvas c(geo.px_w, geo.px_h);
         paint_background(c);
         draw(c, geo, h, h.size() - n);
