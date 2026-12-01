@@ -264,3 +264,38 @@ TEST_CASE("RAM surface fills the available tab space")
         REQUIRE(screen.ToString().find("height: CPU load") == std::string::npos);
     }
 }
+
+TEST_CASE("Plots cover the last 60 seconds at any sampling interval")
+{   REQUIRE(detail::visible_samples(64) == 60);
+    REQUIRE(detail::visible_samples(64, 2.0) == 30);
+    REQUIRE(detail::visible_samples(64, 15.0) == 4);
+    REQUIRE(detail::visible_samples(3, 2.0) == 3);
+    REQUIRE(detail::sample_slots(5, 2.0) == 10.0);
+
+    const auto sample = [](std::uint64_t used)
+    {   return hwinfo::MemoryUsage
+        {   .total = hwinfo::Bytes{100}
+        ,   .available = hwinfo::Bytes{100 - used}
+        };
+    };
+    const auto draw = [&](std::size_t count, double interval)
+    {   circular_buffer_64<std::optional<double>> cpu;
+        circular_buffer_64<hwinfo::result<hwinfo::MemoryUsage>> memory;
+        for (std::size_t i = 0; i < count; ++i)
+        {   cpu.push(1.0);
+            memory.push(sample(50));
+        }
+        ftxui::Screen screen(100, 30);
+        ftxui::Render
+        (   screen
+        ,   detail::ram_surface_plot(0.5, sample(50), cpu, memory, interval)
+        );
+        return screen.ToString();
+    };
+    // 30 samples 2 s apart fill the plot like 60 samples 1 s apart do
+    REQUIRE(draw(30, 2.0) == draw(60, 1.0));
+    // 4 samples 15 s apart span 45 of the 60 seconds only
+    REQUIRE(draw(4, 15.0) != draw(60, 1.0));
+    REQUIRE(draw(64, 15.0) == draw(4, 15.0));
+    REQUIRE(draw(10, 2.0) != draw(30, 2.0));
+}

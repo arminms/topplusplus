@@ -80,6 +80,7 @@ inline ftxui::Element ram_surface_plot
 ,   hwinfo::result<hwinfo::MemoryUsage> const& memory
 ,   circular_buffer_64<std::optional<double>> const& cpu_history
 ,   circular_buffer_64<hwinfo::result<hwinfo::MemoryUsage>> const& memory_history
+,   double interval = 1.0
 )
 {   const auto count = std::min(cpu_history.size(), memory_history.size());
     return plot_2d_mesh
@@ -101,6 +102,7 @@ inline ftxui::Element ram_surface_plot
         }
     ,   "RAM"
     ,   "60 seconds"
+    ,   interval
     );
 }
 
@@ -275,6 +277,7 @@ inline ftxui::Element ram_content
         ,   ram_surface_plot
             (   mon().cpu ? std::optional<double>(mon().cpu->total) : std::nullopt
             ,   memory, mon.cpu_total_history(), mon.memory_history()
+            ,   mon.interval_seconds()
             )
         }
     )

@@ -25,10 +25,11 @@ ftxui::Element cpu_load_n_memory_plot
 ,   hwinfo::result<hwinfo::MemoryUsage> const& memory
 ,   circular_buffer_64<std::optional<double>> const& load_history
 ,   circular_buffer_64<hwinfo::result<hwinfo::MemoryUsage>> const& memory_history
+,   double interval = 1.0
 )
 {   using namespace ftxui;
     auto plot = canvas
-    (   [&load_history, &memory_history, current_load, memory]
+    (   [&load_history, &memory_history, current_load, memory, interval]
         (Canvas& c)
         {   paint_background(c);
             constexpr int legend_rows = 2;
@@ -67,7 +68,7 @@ ftxui::Element cpu_load_n_memory_plot
 
             const int plot_width = width - axis_px;
             const auto trace = [&](auto const& history, auto const& value, auto const& shade)
-            {   const std::size_t n = std::min(history.size(), window);
+            {   const std::size_t n = visible_samples(history.size(), interval);
                 std::optional<std::pair<int, int>> previous;
                 double previous_value = 0.0;
                 for (std::size_t k = 0; k < n; ++k)
@@ -78,7 +79,7 @@ ftxui::Element cpu_load_n_memory_plot
                     }
                     const int x = width - 1 - static_cast<int>
                     (   std::lround
-                        (   double(n - 1 - k) * (plot_width - 1)
+                        (   sample_slots(n - 1 - k, interval) * (plot_width - 1)
                         /   (window - 1)
                         )
                     );
@@ -323,6 +324,7 @@ inline ftxui::Element cpu_summary
             ,   snapshot.memory
             ,   mon.cpu_total_history()
             ,   mon.memory_history()
+            ,   mon.interval_seconds()
             )
         }
     );

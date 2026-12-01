@@ -167,6 +167,7 @@ int main()
                 ,   prc_sort.per_core ? monitors.process_system_cpu_history()
                                      : monitors.process_cpu_history()
                 ,   monitors.process_ram_history()
+                ,   monitors.interval_seconds()
                 )
             );
             // One plot for every GPU that the process uses
@@ -181,6 +182,7 @@ int main()
                     ,   use.vram
                     ,   monitors.process_gpu_history(use.gpu)
                     ,   monitors.process_vram_history(use.gpu)
+                    ,   monitors.interval_seconds()
                     )
                 );
             return vbox

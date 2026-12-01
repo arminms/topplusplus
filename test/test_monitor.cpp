@@ -18,7 +18,7 @@ constexpr monitor::clock::time_point start{};
 #endif
 
 TEST_CASE("Monitor samples processes on its refresh cycle")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
 #ifdef _WIN32
     const auto pid = static_cast<uint32_t>(GetCurrentProcessId());
 #else
@@ -43,7 +43,7 @@ TEST_CASE("Monitor samples processes on its refresh cycle")
 }
 
 TEST_CASE("Monitor records process CPU history in both scaling modes")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
 #ifdef _WIN32
     const auto pid = static_cast<uint32_t>(GetCurrentProcessId());
 #else
@@ -68,7 +68,7 @@ TEST_CASE("Monitor records process CPU history in both scaling modes")
 }
 
 TEST_CASE("Monitor records process GPU history for each GPU")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     monitors.select_process(static_cast<uint32_t>
 #ifdef _WIN32
         (GetCurrentProcessId())
@@ -104,7 +104,7 @@ TEST_CASE("Monitor records process GPU history for each GPU")
 }
 
 TEST_CASE("Monitor captures CPU load and frequencies")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     const auto& snapshot = monitors();
 
     REQUIRE((snapshot.cpu.has_value() || snapshot.cpu.error().code() != std::error_code{}));
@@ -127,7 +127,7 @@ TEST_CASE("Monitor captures CPU load and frequencies")
 }
 
 TEST_CASE("Monitor saves per-thread CPU load history")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     const auto& snapshot = monitors();
 
     if (!snapshot.cpu)
@@ -153,7 +153,7 @@ TEST_CASE("Monitor saves per-thread CPU load history")
 }
 
 TEST_CASE("Monitor saves per-GPU status history")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     REQUIRE(monitors.gpu_history().size() == monitors().gpus.size());
     for (const auto& history : monitors.gpu_history())
         REQUIRE(history.size() == 1);
@@ -173,7 +173,7 @@ TEST_CASE("Monitor saves per-GPU status history")
 }
 
 TEST_CASE("Monitor captures memory usage")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     const auto& memory = monitors().memory;
 
     REQUIRE((memory.has_value() || memory.error().code() != std::error_code{}));
@@ -184,7 +184,7 @@ TEST_CASE("Monitor captures memory usage")
 }
 
 TEST_CASE("Monitor captures physical memory information")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     const auto& memory = monitors.memory_info();
 
     REQUIRE((memory.has_value() || memory.error().code() != std::error_code{}));
@@ -198,7 +198,7 @@ TEST_CASE("Monitor captures physical memory information")
 }
 
 TEST_CASE("Monitor saves memory usage history")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     REQUIRE(monitors.memory_history().size() == 1);
 
     monitors.tick(start + 300ms);
@@ -214,7 +214,7 @@ TEST_CASE("Monitor saves memory usage history")
 }
 
 TEST_CASE("Monitor memory history is capped at the buffer capacity")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     for (int i = 1; i <= 100; ++i)
         monitors.tick(start + std::chrono::seconds{i});
 
@@ -223,7 +223,7 @@ TEST_CASE("Monitor memory history is capped at the buffer capacity")
 }
 
 TEST_CASE("Monitor history does not grow before one second")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     const auto before = monitors.cpu_history();
 
     monitors.tick(start + 200ms);
@@ -235,7 +235,7 @@ TEST_CASE("Monitor history does not grow before one second")
 }
 
 TEST_CASE("Monitor history is capped at the buffer capacity")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     for (int i = 1; i <= 100; ++i)
         monitors.tick(start + std::chrono::seconds{i});
 
@@ -246,7 +246,7 @@ TEST_CASE("Monitor history is capped at the buffer capacity")
 }
 
 TEST_CASE("Monitor records one minute independently of frame rate")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
 #ifdef _WIN32
     const auto pid = static_cast<uint32_t>(GetCurrentProcessId());
 #else
@@ -274,7 +274,7 @@ TEST_CASE("Monitor records one minute independently of frame rate")
 }
 
 TEST_CASE("Monitor keeps its sampling schedule despite late frames")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     monitors.tick(start + 1100ms);
     monitors.tick(start + 1999ms);
     REQUIRE(monitors.snapshot_generation() == 1);
@@ -283,7 +283,7 @@ TEST_CASE("Monitor keeps its sampling schedule despite late frames")
 }
 
 TEST_CASE("Monitor discards stale history after missed intervals")
-{   monitor monitors{start};
+{   monitor monitors{1s, start};
     monitors.tick(start + 1s);
     monitors.tick(start + 4s);
     REQUIRE(monitors.snapshot_generation() == 2);
@@ -297,4 +297,47 @@ TEST_CASE("Monitor discards stale history after missed intervals")
     {   REQUIRE(monitors.process_cpu_history().size() == 1);
         REQUIRE(monitors.process_ram_history().size() == 1);
     }
+}
+
+TEST_CASE("Monitor updates every 2 seconds by default")
+{   monitor monitors{monitor::default_interval, start};
+    REQUIRE(monitors.interval() == 2000ms);
+    monitors.tick(start + 1999ms);
+    REQUIRE(monitors.snapshot_generation() == 0);
+    monitors.tick(start + 2s);
+    REQUIRE(monitors.snapshot_generation() == 1);
+    monitors.tick(start + 3999ms);
+    REQUIRE(monitors.snapshot_generation() == 1);
+    monitors.tick(start + 4s);
+    REQUIRE(monitors.snapshot_generation() == 2);
+    REQUIRE(monitor{}.interval() == 2000ms);
+}
+
+TEST_CASE("Monitor clamps its update interval")
+{   REQUIRE(monitor{0ms}.interval() == 1000ms);
+    REQUIRE(monitor{999ms}.interval() == 1000ms);
+    REQUIRE(monitor{1s}.interval() == 1000ms);
+    REQUIRE(monitor{15s}.interval() == 15000ms);
+    REQUIRE(monitor{16s}.interval() == 15000ms);
+    REQUIRE(monitor{5s}.interval_seconds() == 5.0);
+}
+
+TEST_CASE("Monitor histories never exceed their capacity at any interval")
+{   for (const auto interval : {1000ms, 2000ms, 15000ms})
+    {   monitor monitors{interval, start};
+        for (int i = 1; i <= 200; ++i)
+            monitors.tick(start + i * interval);
+        REQUIRE(monitors.snapshot_generation() == 200);
+        REQUIRE(monitors.memory_history().size() == 64);
+        REQUIRE(monitors.cpu_total_history().size() == 64);
+    }
+}
+
+TEST_CASE("Monitor discards stale history after missed intervals of 2 seconds")
+{   monitor monitors{2s, start};
+    monitors.tick(start + 2s);
+    monitors.tick(start + 3s);
+    REQUIRE(monitors.memory_history().size() == 2);
+    monitors.tick(start + 10s);
+    REQUIRE(monitors.memory_history().size() == 1);
 }
