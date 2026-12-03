@@ -516,7 +516,7 @@ inline ftxui::Element gpu_content
     }
 
     return vbox(std::move(content))
-    |   border
+    |   borderStyled(plot_border_color)
     |   color(Color::RGB(197, 207, 245))
     |   flex
     ;

@@ -213,7 +213,7 @@ inline ftxui::Element usage_plot
     }) | flex;
 
     return hbox({text(" "), std::move(plot), text(" ")})
-        | border
+        | borderStyled(plot_border_color)
         | size(HEIGHT, GREATER_THAN, 10)
         | size(HEIGHT, LESS_THAN, 15);
 }

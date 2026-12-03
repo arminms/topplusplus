@@ -136,7 +136,7 @@ ftxui::Element cpu_load_n_memory_plot
         ,   text(" ")
         }
     )
-    |   border
+    |   borderStyled(plot_border_color)
     |   size(HEIGHT, GREATER_THAN, 10)
     |   size(HEIGHT, LESS_THAN, 15)
     |   flex
@@ -344,7 +344,7 @@ inline ftxui::Element cpu_content
         sockets.append_range(socket_content_filled_plot(screen, cpu, mon));
 
     auto grid_content = vbox(std::move(sockets))
-    |   color(Color::RGB(126, 133, 163))
+    |   color(plot_border_color)
     |   size(WIDTH, LESS_THAN, term_width);
     auto scrollable_grid = grid_content | scroll;
     return plot_over

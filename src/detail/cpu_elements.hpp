@@ -92,7 +92,7 @@ inline ftxui::Element core_cell
             |   center
         }
     )
-    |   border
+    |   borderStyled(plot_border_color)
     |   size(WIDTH, EQUAL, cell_width);
 }
 
@@ -111,7 +111,7 @@ inline ftxui::Element cell_grid
             row.push_back(j < cells.size() ? cells[j] : emptyElement());
         rows.push_back(std::move(row));
     }
-    return gridbox(std::move(rows)) | color(Color::RGB(126, 133, 163));
+    return gridbox(std::move(rows)) | color(plot_border_color);
 }
 
 inline ftxui::Elements socket_box
