@@ -22,10 +22,10 @@ endif()
 #
 project(
   top++
-  VERSION 0.13.0
+  VERSION 0.14.0
   LANGUAGES CXX
   DESCRIPTION "Multiplatform system information and monitoring tool"
-  HOMEPAGE_URL "https://github.com/arminms/top++"
+  HOMEPAGE_URL "https://github.com/arminms/topplusplus"
 )
 
 ## prevent in-source builds
@@ -91,7 +91,7 @@ if(NOT lfreist-hwinfo_FOUND)
     message(STATUS "Fetching lfreist-hwinfo library...")
     FetchContent_Declare(
       hwinfo
-      GIT_REPOSITORY https://github.com/lfreist/hwinfo
+      GIT_REPOSITORY https://github.com/arminms/hwinfo
       GIT_TAG        main
       ${TOPPP_FETCH_EXCLUDE_FROM_ALL}
     )

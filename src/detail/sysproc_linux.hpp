@@ -514,6 +514,17 @@ private:
     kfd_sampler kfd_;
 };
 
+// WSL2 reaches the GPU through /dev/dxg and the Windows driver, which does not
+// tell the Linux side which processes use it.
+inline
+bool gpu_process_usage_supported()
+{   static const bool supported = []
+    {   std::error_code ec;
+        return !std::filesystem::exists("/dev/dxg", ec);
+    }();
+    return supported;
+}
+
 inline
 process_state map_linux_state(char s)
 {   switch (s)

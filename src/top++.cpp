@@ -134,7 +134,7 @@ int main()
             prc_table = detail::prc_content
             (   monitors().processes, screen.dimx(), total_memory_bytes, &prc_sort
             ,   monitors().cpu ? monitors().cpu->per_thread.size() : 0
-            ,   has_gpus
+            ,   has_gpus && sysproc::gpu_process_usage_supported()
                 ?   std::optional<uint64_t>(monitors.gpu_memory_total())
                 :   std::nullopt
             );
