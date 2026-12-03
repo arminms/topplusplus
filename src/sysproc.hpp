@@ -237,6 +237,17 @@ inline std::vector<gpu_device_use> per_gpu_usage
 
 namespace sysproc {
 
+// False when the platform cannot attribute GPU usage to processes
+inline
+bool gpu_process_usage_supported()
+{
+#if defined(__linux__)
+    return detail::gpu_process_usage_supported();
+#else
+    return true;
+#endif
+}
+
 namespace detail {
 
 struct prev_sample
