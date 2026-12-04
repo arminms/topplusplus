@@ -52,7 +52,7 @@ inline ftxui::Elements error_box(hwinfo::error const& message)
 {   using namespace ftxui;
     return
     {   text(std::format("Error: {}", message))
-    |   color(text_color)
+    |   color(active_theme().text)
     |   hcenter
     |   border
     };
@@ -75,7 +75,7 @@ inline ftxui::Element core_cell
     return vbox
     (   {   hbox
             (   {   text(std::format(" Core{:3}", i))
-                |   color(text_color)
+                |   color(active_theme().text)
                 |   size(WIDTH, EQUAL, 8)
                 ,   text(std::format("{:^16}", frequency))
                 |   dim
@@ -87,12 +87,12 @@ inline ftxui::Element core_cell
             )
         ,   separator()
         ,   std::move(graphic)
-            |   bgcolor(plot_background)
+            |   bgcolor(active_theme().plot_background)
             |   size(WIDTH, EQUAL, graph_cols)
             |   center
         }
     )
-    |   borderStyled(plot_border_color)
+    |   borderStyled(active_theme().plot_border)
     |   size(WIDTH, EQUAL, cell_width);
 }
 
@@ -111,7 +111,7 @@ inline ftxui::Element cell_grid
             row.push_back(j < cells.size() ? cells[j] : emptyElement());
         rows.push_back(std::move(row));
     }
-    return gridbox(std::move(rows)) | color(plot_border_color);
+    return gridbox(std::move(rows)) | color(active_theme().plot_border);
 }
 
 inline ftxui::Elements socket_box
@@ -122,7 +122,7 @@ inline ftxui::Elements socket_box
     return
     {   vbox
         (   {   std::move(header)
-                |   color(text_color)
+                |   color(active_theme().text)
                 |   hcenter
             ,   separator()
             ,   std::move(grid)

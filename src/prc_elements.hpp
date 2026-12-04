@@ -78,7 +78,7 @@ struct plot_series
 {   std::string label;
     std::optional<double> value;
     const circular_buffer_64<std::optional<double>>* history;
-    bool load_colored;                    // Shaded by load instead of graph_color
+    bool load_colored;                    // Shaded by load instead of the theme graph color
 };
 
 // Plot of two series in [0, 1] with a one-line legend:
@@ -113,12 +113,12 @@ inline ftxui::Element usage_plot
             legend_x += 6;
         };
         const auto shade_of = [](const plot_series& series, double value)
-        {   return series.load_colored ? load_color(value) : graph_color;
+        {   return series.load_colored ? load_color(value) : active_theme().graph;
         };
         const auto legend = [&](const plot_series& series)
         {   const auto color = series.load_colored
                 ? series.value ? load_color(*series.value) : Color::Default
-                : graph_color;
+                : active_theme().graph;
             c.DrawText(legend_x, 0, "■", color);
             legend_x += 2;
             text(" " + series.label + ": ");
@@ -134,7 +134,7 @@ inline ftxui::Element usage_plot
             (   legend_x, 0, number
             ,   [](Cell& cell)
                 {   cell.bold = true;
-                    cell.foreground_color = pid_color;
+                    cell.foreground_color = active_theme().pid;
                 }
             );
             legend_x += 2 * string_width(number);
@@ -159,7 +159,7 @@ inline ftxui::Element usage_plot
             previous_row = row;
             const auto marker = std::to_string(percent);
             c.DrawText(2 * (3 - static_cast<int>(marker.size())),
-                       row * cell_height, marker, Color::White);
+                       row * cell_height, marker, active_theme().axis);
         }
 
         const int plot_width = width - axis_px;
@@ -213,7 +213,7 @@ inline ftxui::Element usage_plot
     }) | flex;
 
     return hbox({text(" "), std::move(plot), text(" ")})
-        | borderStyled(plot_border_color)
+        | borderStyled(active_theme().plot_border)
         | size(HEIGHT, GREATER_THAN, 10)
         | size(HEIGHT, LESS_THAN, 15);
 }
@@ -703,10 +703,10 @@ inline ftxui::Element prc_content
         }
     );
     table.SelectColumn(-1).DecorateCells(xflex);
-    const auto header_background = bgcolor(Color::RGB(16, 17, 26));
+    const auto header_background = bgcolor(active_theme().header_row);
     table.SelectRow(0).DecorateCells(header_background);
     table.SelectRow(0).DecorateSeparatorVertical(header_background);
-    const auto stripe = bgcolor(Color::RGB(24, 25, 38));
+    const auto stripe = bgcolor(active_theme().stripe_row);
     for (std::size_t i = 2; i <= ordered.size(); i += 2)
         if (!sort || sort->selected_pid != ordered[i - 1].process->pid)
         {   auto row = table.SelectRow(static_cast<int>(i));
@@ -716,7 +716,7 @@ inline ftxui::Element prc_content
     if (sort && sort->selected_pid)
         for (std::size_t i = 0; i < ordered.size(); ++i)
             if (ordered[i].process->pid == *sort->selected_pid)
-            {   const auto highlight = bgcolor(Color::RGB(73, 77, 103));
+            {   const auto highlight = bgcolor(active_theme().selected_row);
                 auto selected = table.SelectRow(static_cast<int>(i + 1));
                 selected.DecorateCells(highlight);
                 selected.DecorateSeparatorVertical(highlight);
