@@ -70,7 +70,7 @@ inline theme obsidian()
     };
 }
 
-// After VS Code's "2026 Dark" theme
+// After VS Code's "Dark 2026" theme
 inline theme dark()
 {   using ftxui::Color;
     return
@@ -98,21 +98,22 @@ inline theme dark()
     };
 }
 
+// After VS Code's "Light 2026" theme
 inline theme light()
 {   using ftxui::Color;
     return
     {   .name = "Light"
     ,   .text = Color::RGB(76, 79, 105)
     ,   .plot_text = Color::RGB(76, 79, 105)
-    ,   .accent = Color::RGB(114, 135, 253)
-    ,   .frame = Color::RGB(124, 127, 147)
-    ,   .background = Color::RGB(239, 241, 245)
-    ,   .plot_border = Color::RGB(124, 127, 147)
-    ,   .info_border = Color::RGB(124, 127, 147)
+    ,   .accent = Color::RGB(0, 105, 204)
+    ,   .frame = Color::RGB(164, 165, 166)
+    ,   .background = Color::RGB(250, 250, 253)
+    ,   .plot_border = Color::RGB(218, 219, 220)
+    ,   .info_border = Color::RGB(218, 219, 220)
     ,   .plot_background = Color::RGB(220, 224, 232)
     ,   .axis = Color::RGB(76, 79, 105)
-    ,   .graph = Color::RGB(114, 135, 253)
-    ,   .pid = Color::RGB(223, 142, 29)
+    ,   .graph = Color::RGB(0, 105, 204)
+    ,   .pid = Color::RGB(155, 164, 98)
     ,   .header_row = Color::RGB(204, 208, 218)
     ,   .stripe_row = Color::RGB(230, 233, 239)
     ,   .selected_row = Color::RGB(172, 176, 190)
