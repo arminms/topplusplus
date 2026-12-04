@@ -257,7 +257,10 @@ ftxui::Element plot_2d_mesh
     ;
     Elements content;
     if (!title.empty())
-    {   content.push_back(text(std::move(title)) | ftxui::bold | hcenter);
+    {   content.push_back
+        (   text(std::move(title))
+            | color(active_theme().plot_text) | ftxui::bold | hcenter
+        );
         content.push_back(separator());
     }
     content.push_back

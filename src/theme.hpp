@@ -27,6 +27,7 @@ struct load_stop
 struct theme
 {   std::string_view name;
     ftxui::Color text;              // Regular text
+    ftxui::Color plot_text;          // Text labels in plots
     ftxui::Color accent;            // Logo and the active tab
     ftxui::Color frame;             // Outer frame, tabs and boxes
     ftxui::Color background;        // Application background
@@ -47,6 +48,7 @@ inline theme obsidian()
     return
     {   .name = "Obsidian"
     ,   .text = Color::RGB(197, 207, 245)
+    ,   .plot_text = Color::RGB(197, 207, 245)
     ,   .accent = Color::RGB(138, 92, 245)
     ,   .frame = Color::RGB(126, 133, 163)
     ,   .background = Color::RGB(36, 39, 58)
@@ -74,16 +76,17 @@ inline theme dark()
     return
     {   .name = "Dark"
     ,   .text = Color::RGB(191, 191, 191)
+    ,   .plot_text = Color::RGB(191, 191, 191)
     ,   .accent = Color::RGB(57, 148, 188)
-    ,   .frame = Color::RGB(140, 140, 140)
+    ,   .frame = Color::RGB(110, 111, 112)
     ,   .background = Color::RGB(25, 26, 27)
     ,   .plot_border = Color::RGB(68, 68, 68)
     ,   .info_border = Color::RGB(68, 68, 68)
     ,   .plot_background = Color::RGB(18, 19, 20)
     ,   .axis = Color::RGB(191, 191, 191)
-    ,   .graph = Color::RGB(173, 128, 215)
+    ,   .graph = Color::RGB(57, 148, 188)
     ,   .pid = Color::RGB(224, 185, 127)
-    ,   .header_row = Color::RGB(18, 19, 20)
+    ,   .header_row = Color::RGB(40, 41, 42)
     ,   .stripe_row = Color::RGB(32, 33, 34)
     ,   .selected_row = Color::RGB(49, 50, 51)
     ,   .load
@@ -100,7 +103,8 @@ inline theme light()
     return
     {   .name = "Light"
     ,   .text = Color::RGB(76, 79, 105)
-    ,   .accent = Color::RGB(136, 57, 239)
+    ,   .plot_text = Color::RGB(76, 79, 105)
+    ,   .accent = Color::RGB(114, 135, 253)
     ,   .frame = Color::RGB(124, 127, 147)
     ,   .background = Color::RGB(239, 241, 245)
     ,   .plot_border = Color::RGB(124, 127, 147)
@@ -123,7 +127,7 @@ inline theme light()
 
 // The first theme is the default one
 inline const std::vector<theme>& themes()
-{   static const std::vector<theme> all = {obsidian(), dark(), light()};
+{   static const std::vector<theme> all = {dark(), light(), obsidian()};
     return all;
 }
 

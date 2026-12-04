@@ -104,8 +104,8 @@ inline ftxui::Element usage_plot
             return;
 
         int legend_x = 0;
-        const auto text = [&](std::string_view value)
-        {   c.DrawText(legend_x, 0, value);
+        const auto text = [&](std::string_view value, Color color = Color::Default)
+        {   c.DrawText(legend_x, 0, value, color);
             legend_x += 2 * string_width(value);
         };
         const auto separator = [&]
@@ -121,13 +121,13 @@ inline ftxui::Element usage_plot
                 : active_theme().graph;
             c.DrawText(legend_x, 0, "■", color);
             legend_x += 2;
-            text(" " + series.label + ": ");
+            text(" " + series.label + ": ", active_theme().plot_text);
             const auto value = series.value
                 ? std::format("{:.1f}%", *series.value * 100.0) : "unavailable";
             c.DrawText(legend_x, 0, value, color);
             legend_x += 2 * string_width(value);
         };
-        text("PID: ");
+        text("PID: ", active_theme().plot_text);
         if (pid)
         {   const auto number = std::to_string(*pid);
             c.DrawText

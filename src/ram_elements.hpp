@@ -52,14 +52,14 @@ inline void draw_cpu_memory_legend
     (   0, 0, "■"
     ,   current_load ? load_color(*current_load) : Color::Default
     );
-    c.DrawText(4, 0, "CPU");
+    c.DrawText(4, 0, "CPU", active_theme().plot_text);
     if (current_load)
         draw_percent(0, *current_load, load_color(*current_load));
     else
         c.DrawText(load_percent_x, 0, "unavailable");
 
     c.DrawText(0, cell_height, "■", active_theme().graph);
-    c.DrawText(4, cell_height, "RAM");
+    c.DrawText(4, cell_height, "RAM", active_theme().plot_text);
     if (const auto memory_load = system_memory_load(memory))
     {   draw_percent(cell_height, *memory_load, active_theme().graph);
         const hwinfo::Bytes used

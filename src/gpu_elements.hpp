@@ -61,7 +61,7 @@ ftxui::Element gpu_plot_legend
             (   0, 0, "■"
             ,   current_load ? load_color(*current_load) : Color::Default
             );
-            c.DrawText(4, 0, name);
+            c.DrawText(4, 0, name, active_theme().plot_text);
             const int percent_x = 4 + 2 * (string_width(name) + 1);
             if (current_load)
                 c.DrawText
@@ -183,7 +183,7 @@ ftxui::Element gpu_plot_load_n_memory
             (   0, 0, "■"
             ,   current_load ? load_color(*current_load) : Color::Default
             );
-            c.DrawText(4, 0, load_name);
+            c.DrawText(4, 0, load_name, active_theme().plot_text);
             const int percent_x = 4 + 2 * (string_width(load_name) + 1);
             if (current_load)
                 c.DrawText
@@ -194,7 +194,7 @@ ftxui::Element gpu_plot_load_n_memory
             else
                 c.DrawText(percent_x, 0, "unavailable");
             c.DrawText(0, cell_height, "■", active_theme().graph);
-            c.DrawText(4, cell_height, memory_name);
+            c.DrawText(4, cell_height, memory_name, active_theme().plot_text);
             c.DrawText
             (   4 + 2 * (string_width(memory_name) + 1), cell_height
             ,   memory_percent, active_theme().graph

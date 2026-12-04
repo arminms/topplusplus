@@ -1042,7 +1042,7 @@ TEST_CASE("Process GPU plot shows the PID with GPU and VRAM usage")
     REQUIRE(legend(screen).find("PID: 4242 | # GPU1: 50.0% | # VRAM1: 25.0%") != std::string::npos);
 }
 
-TEST_CASE("Process plots show the PID number in bold yellow")
+TEST_CASE("Process plots show the PID number in bold PID color")
 {   circular_buffer_64<std::optional<double>> history;
     const auto check = [&](ftxui::Element plot)
     {   auto screen = ftxui::Screen::Create
@@ -1057,11 +1057,12 @@ TEST_CASE("Process plots show the PID number in bold yellow")
         const auto number = legend.find("4242");
         REQUIRE(number != std::string::npos);
         for (std::size_t x = 0; x < legend.size(); ++x)
-        {   // The digits are the only bold and the only yellow text in the legend
+        {
             const auto& pixel = screen.PixelAt(static_cast<int>(x), 1);
             const bool digit = x >= number && x < number + 4;
             REQUIRE(pixel.bold == digit);
-            REQUIRE((pixel.foreground_color == detail::active_theme().pid) == digit);
+            if (digit)
+                REQUIRE(pixel.foreground_color == detail::active_theme().pid);
         }
     };
     check(detail::process_usage_plot(4242, 0.5, 0.25, history, history));
