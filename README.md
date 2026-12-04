@@ -12,7 +12,7 @@ Multiplatform system information and monitoring tool in `C++23`. Under the hood,
 * Easy one line installation command on all platforms
 
 ## Installation
-Run one of the following commands depending on your platform. Once done, you can run it by entering `top++`.
+Run one of the following commands depending on your platform. You can use the same commands to update to the latest version if you've already installed it. Once done, you can run it by entering `top++`.
 
 ### Linux
 ```sh
@@ -26,7 +26,7 @@ sudo curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/t
 ```
 
 ### Windows
-Run the following command in a `Command Prompt`. It doesn't work in `Windows PowerShell` (YOU HAVE BEEN WARNED).
+You have to use `Command Prompt` for this. It doesn't work in `Windows PowerShell` (YOU HAVE BEEN WARNED).
 
 ```sh
 curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/top++-windows-x86_64.tar.gz | tar --strip-components=1 -xz -C %USERPROFILE%\AppData\Local\Microsoft\WindowsApps
@@ -42,10 +42,11 @@ curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/top++-
   - MSVC 19.40+ (Visual Studio 2022 17.10)
   - MinGW-w64 with GCC 14+
 
+Once you have your CMake and compiler in order, run the following commands in a terminal:
 ```sh
 git clone https://github.com/arminms/topplusplus.git
 cd topplusplus
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build
 cmake --build build --config Release --parallel
 cmake --install build
 ```
