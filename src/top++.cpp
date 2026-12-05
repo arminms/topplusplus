@@ -3,6 +3,7 @@
 //
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <limits>
 #include <format>
 #include <memory>
@@ -265,15 +266,27 @@ int main()
             else
             {   uptime_info = text(std::format("Uptime unavailable: {}", uptime.error()));
             }
+            const auto current_time
+            =   std::chrono::system_clock::to_time_t
+                (std::chrono::system_clock::now());
+            const auto local_time = std::localtime(&current_time);
+            char time_buffer[9]{};
+            const auto formatted_time = local_time
+            ?   std::strftime(time_buffer, sizeof(time_buffer), "%H:%M:%S", local_time)
+            :   0;
+            const auto system_time_info = formatted_time
+            ?   text(std::format("System time: {}", time_buffer))
+            :   text("System time unavailable");
             return vbox
             (   {   hbox
-                    (   {   text(" 🔝++") | ftxui::bold | color(theme.accent)
+                    (   {   text(" ")
+                        ,   host_info | ftxui::bold | color(theme.accent)
                         ,   filler()
-                        ,   host_info | color(theme.text)
-                        ,   text(" | ") | dim
                         ,   uptime_info | color(theme.text)
                         ,   text(" | ") | dim
-                        ,   text(std::format("FPS: {:.1f}", fps)) | color(theme.text)
+                        ,   system_time_info | color(theme.text)
+                        ,   text(" | ") | dim
+                        ,   text(std::format("FPS: {:.0f}", fps)) | color(theme.text)
                         ,   filler()
                         ,   exit_button->Render()
                         }
