@@ -61,7 +61,7 @@ ftxui::Element gpu_plot_legend
             (   0, 0, "■"
             ,   current_load ? load_color(*current_load) : Color::Default
             );
-            c.DrawText(4, 0, name);
+            c.DrawText(4, 0, name, active_theme().plot_text);
             const int percent_x = 4 + 2 * (string_width(name) + 1);
             if (current_load)
                 c.DrawText
@@ -89,7 +89,7 @@ ftxui::Element gpu_plot_legend
                 (   2 * (3 - static_cast<int>(marker.size()))
                 ,   row * cell_height
                 ,   marker
-                ,   Color::White
+                ,   active_theme().axis
                 );
             }
             if (!n)
@@ -133,7 +133,7 @@ ftxui::Element gpu_plot_legend
     |   flex
     ;
     return hbox
-    (   {   left_separator ? separator() : emptyElement()
+    (   {   left_separator ? info_separator() : emptyElement()
         ,   text(" ")
         ,   std::move(plot)
         ,   text(" ")
@@ -144,7 +144,7 @@ ftxui::Element gpu_plot_legend
 }
 
 // Both series as lines in a single canvas: GPU load shaded by load_color and
-// GPU memory usage in the application's purple graph_color. The legends sit in
+// GPU memory usage in the application's purple graph color. The legends sit in
 // the upper left corner of the canvas, in headroom reserved above the plot
 // area; the load marker and percentage are shaded like the load line. White
 // 0-100 markers on the left give the percentage scale.
@@ -183,7 +183,7 @@ ftxui::Element gpu_plot_load_n_memory
             (   0, 0, "■"
             ,   current_load ? load_color(*current_load) : Color::Default
             );
-            c.DrawText(4, 0, load_name);
+            c.DrawText(4, 0, load_name, active_theme().plot_text);
             const int percent_x = 4 + 2 * (string_width(load_name) + 1);
             if (current_load)
                 c.DrawText
@@ -193,11 +193,11 @@ ftxui::Element gpu_plot_load_n_memory
                 );
             else
                 c.DrawText(percent_x, 0, "unavailable");
-            c.DrawText(0, cell_height, "■", graph_color);
-            c.DrawText(4, cell_height, memory_name);
+            c.DrawText(0, cell_height, "■", active_theme().graph);
+            c.DrawText(4, cell_height, memory_name, active_theme().plot_text);
             c.DrawText
             (   4 + 2 * (string_width(memory_name) + 1), cell_height
-            ,   memory_percent, graph_color
+            ,   memory_percent, active_theme().graph
             );
 
             const auto y = [height](double value)
@@ -220,7 +220,7 @@ ftxui::Element gpu_plot_load_n_memory
                 (   2 * (3 - static_cast<int>(marker.size()))
                 ,   row * cell_height
                 ,   marker
-                ,   Color::White
+                ,   active_theme().axis
                 );
             }
 
@@ -280,7 +280,7 @@ ftxui::Element gpu_plot_load_n_memory
                     previous_value = *current;
                 }
             };
-            trace(memory_value, [](double) { return graph_color; });
+            trace(memory_value, [](double) { return active_theme().graph; });
             trace(load_value, [](double load) { return load_color(load); });
         }
     )
@@ -468,7 +468,7 @@ inline ftxui::Element gpu_content
     (   {   text(std::format("Device {} - {}", gpu.index, hwinfo::to_string(gpu)))
             |   ftxui::bold
             |   hcenter
-        ,   separator()
+        ,   info_separator()
         ,   hbox
             (   {   vbox
             (   {   new_info_row(" Type", std::string(hwinfo::to_string(gpu.type)))
@@ -477,7 +477,7 @@ inline ftxui::Element gpu_content
                         (   {   text(" Memory")
                             |   dim
                             |   size(WIDTH, EQUAL, 16)
-                            ,   separator()
+                            ,   info_separator()
                             ,   text
                                 (   std::format
                                     (   " {}/{}"
@@ -511,13 +511,13 @@ inline ftxui::Element gpu_content
         }
     );
     if (has_plots)
-    {   content.push_back(separator());
+    {   content.push_back(info_separator());
         content.push_back(std::move(plot_content));
     }
 
     return vbox(std::move(content))
-    |   border
-    |   color(Color::RGB(197, 207, 245))
+    |   borderStyled(active_theme().info_border)
+    |   color(active_theme().text)
     |   flex
     ;
 }

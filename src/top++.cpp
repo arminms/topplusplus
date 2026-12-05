@@ -3,6 +3,7 @@
 //
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <limits>
 #include <format>
 #include <memory>
@@ -78,7 +79,7 @@ int main()
             (   term_width, gpu_scroll.view_height, std::move(devices)
             )
             |   size(WIDTH, LESS_THAN, term_width)
-            |   color(Color::RGB(126, 133, 163));
+            |   color(detail::active_theme().frame);
             return content | scroll_view(gpu_scroll) | flex;
         }
     );
@@ -207,22 +208,21 @@ int main()
     const int sys_tab_index = has_gpu_tab ? 4 : 3;
     int tab_index = prc_tab_index;
     std::vector<std::string> tab_entries =
-    {   "  PRC  "
+    {   "  TOP  "
     ,   "  CPU  "
     ,   "  GPU  "
     ,   "  RAM  "
     ,   "  SYS  "
     };
-    auto option = MenuOption::HorizontalAnimated();
-    option.underline.color_inactive = Color::RGB(126, 133, 163);
-    option.underline.color_active = Color::RGB(138, 92, 245);
-    auto tab_selection = Menu
-    (   &tab_entries
-    ,   &tab_index
-    ,   option
-    )
-    |   color(Color::RGB(197, 207, 245))
-    ;
+    // The underline colors are fixed on construction, so the menu has to be
+    // rebuilt to follow a theme change.
+    auto make_tab_selection = [&]
+    {   auto option = MenuOption::HorizontalAnimated();
+        option.underline.color_inactive = detail::active_theme().frame;
+        option.underline.color_active = detail::active_theme().accent;
+        return Menu(&tab_entries, &tab_index, option);
+    };
+    auto tab_selection = make_tab_selection();
     auto tab_container = Container::Tab
     (   {   prc_tab,
             cpu_tab,
@@ -232,23 +232,14 @@ int main()
         }
     ,   &tab_index
     );
-    auto tab_content = tab_container
-    |  color(Color::RGB(197, 207, 245))
-    ;
+    auto tab_content = tab_container;
     auto exit_button = Button
     (   "x"
     ,   [&] { screen.Exit(); }
     ,   ButtonOption::Ascii()
     );
-    auto main_container = Container::Vertical
-    (   {   Container::Horizontal
-            (   {   tab_selection
-                ,   exit_button
-                }
-            )
-        ,   tab_content,
-        }
-    );
+    auto tab_bar = Container::Horizontal({tab_selection, exit_button});
+    auto main_container = Container::Vertical({tab_bar, tab_content});
     // remove GPU tab if no GPUs are detected
     if (!has_gpu_tab)
     {   tab_entries.erase(tab_entries.begin() + gpu_tab_index);
@@ -257,7 +248,8 @@ int main()
     auto main_renderer = Renderer
     (   main_container
     ,   [&]
-        {   const auto uptime = hwinfo::uptime();
+        {   const auto& theme = detail::active_theme();
+            const auto uptime = hwinfo::uptime();
             const auto host_info
             =   virtualization && virtualization->vm
                 ?   text(hwinfo::to_string(*virtualization))
@@ -274,41 +266,58 @@ int main()
             else
             {   uptime_info = text(std::format("Uptime unavailable: {}", uptime.error()));
             }
+            const auto current_time
+            =   std::chrono::system_clock::to_time_t
+                (std::chrono::system_clock::now());
+            const auto local_time = std::localtime(&current_time);
+            char time_buffer[9]{};
+            const auto formatted_time = local_time
+            ?   std::strftime(time_buffer, sizeof(time_buffer), "%H:%M:%S", local_time)
+            :   0;
+            const auto system_time_info = formatted_time
+            ?   text(std::format("System time: {}", time_buffer))
+            :   text("System time unavailable");
             return vbox
             (   {   hbox
-                    (   {   text(" 🔝++") | ftxui::bold | color(Color::RGB(138, 92, 245))
+                    (   {   text(" ")
+                        ,   host_info | ftxui::bold | color(theme.accent)
                         ,   filler()
-                        ,   host_info | color(Color::RGB(197, 207, 245))
+                        ,   uptime_info | color(theme.text)
                         ,   text(" | ") | dim
-                        ,   uptime_info | color(Color::RGB(197, 207, 245))
+                        ,   system_time_info | color(theme.text)
                         ,   text(" | ") | dim
-                        ,   text(std::format("FPS: {:.1f}", fps)) | color(Color::RGB(197, 207, 245))
+                        ,   text(std::format("FPS: {:.0f}", fps)) | color(theme.text)
                         ,   filler()
                         ,   exit_button->Render()
                         }
                     )
                     |   borderRounded
-                    |   bgcolor(Color::RGB(36, 39, 58))
-                    |   color(Color::RGB(126, 133, 163))
+                    |   bgcolor(theme.background)
+                    |   color(theme.frame)
                 ,   hbox
-                    (   {   tab_selection->Render() | flex
+                    (   {   tab_selection->Render() | color(theme.text) | flex
                         }
                     )
-                    // | borderRounded
-                    // | bgcolor(Color::RGB(36, 39, 58))
-                    // | color(Color::LightPink1)
-                ,   tab_content->Render() | flex
+                ,   tab_content->Render() | color(theme.text) | flex
                 }
             )
-            |   bgcolor(Color::RGB(36, 39, 58))
-            |   color(Color::RGB(126, 133, 163));
+            |   bgcolor(theme.background)
+            |   color(theme.frame);
         }
     );
 
     auto scrollable = CatchEvent
     (   main_renderer
     ,   [&](Event e)
-        {   if (tab_index < 0
+        {   if (e == Event::Character('t'))
+            {   detail::next_theme();
+                tab_selection = make_tab_selection();
+                tab_bar->DetachAllChildren();
+                tab_bar->Add(tab_selection);
+                tab_bar->Add(exit_button);
+                return true;
+            }
+            if (tab_index < 0
                 || tab_index >= static_cast<int>(tab_entries.size()))
                 return false;
             if (tab_index == ram_tab_index

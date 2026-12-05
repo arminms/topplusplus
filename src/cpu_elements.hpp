@@ -62,7 +62,7 @@ ftxui::Element cpu_load_n_memory_plot
                 (   2 * (3 - static_cast<int>(marker.size()))
                 ,   row * cell_height
                 ,   marker
-                ,   Color::White
+                ,   active_theme().axis
                 );
             }
 
@@ -124,7 +124,7 @@ ftxui::Element cpu_load_n_memory_plot
             ,   [](hwinfo::result<hwinfo::MemoryUsage> const& sample)
                 {   return system_memory_load(sample);
                 }
-            ,   [](double) { return graph_color; }
+            ,   [](double) { return active_theme().graph; }
             );
         }
     )
@@ -136,7 +136,7 @@ ftxui::Element cpu_load_n_memory_plot
         ,   text(" ")
         }
     )
-    |   border
+    |   borderStyled(active_theme().plot_border)
     |   size(HEIGHT, GREATER_THAN, 10)
     |   size(HEIGHT, LESS_THAN, 15)
     |   flex
@@ -167,7 +167,7 @@ ftxui::Elements socket_content
         cells.push_back
         (   detail::core_cell
             (   i, detail::frequency_string(snap, i), tl
-            ,   gauge(tl) | color(detail::graph_color)
+            ,   gauge(tl) | color(detail::active_theme().graph)
             )
         );
     }
@@ -312,7 +312,7 @@ inline ftxui::Element cpu_summary
             }
         }
     )
-    |   border
+    |   borderStyled(active_theme().info_border)
     ;
     const auto& snapshot = mon();
     return hbox
@@ -344,7 +344,7 @@ inline ftxui::Element cpu_content
         sockets.append_range(socket_content_filled_plot(screen, cpu, mon));
 
     auto grid_content = vbox(std::move(sockets))
-    |   color(Color::RGB(126, 133, 163))
+    |   color(active_theme().plot_border)
     |   size(WIDTH, LESS_THAN, term_width);
     auto scrollable_grid = grid_content | scroll;
     return plot_over

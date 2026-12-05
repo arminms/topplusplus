@@ -283,7 +283,7 @@ inline ftxui::Component sys_content
                     }
                 }
             }
-            return hbox({text(" "), vbox(std::move(rows))}) | border;
+            return hbox({text(" "), vbox(std::move(rows))}) | borderStyled(active_theme().info_border);
         }
     );
 }

@@ -52,23 +52,23 @@ inline void draw_cpu_memory_legend
     (   0, 0, "■"
     ,   current_load ? load_color(*current_load) : Color::Default
     );
-    c.DrawText(4, 0, "CPU");
+    c.DrawText(4, 0, "CPU", active_theme().plot_text);
     if (current_load)
         draw_percent(0, *current_load, load_color(*current_load));
     else
         c.DrawText(load_percent_x, 0, "unavailable");
 
-    c.DrawText(0, cell_height, "■", graph_color);
-    c.DrawText(4, cell_height, "RAM");
+    c.DrawText(0, cell_height, "■", active_theme().graph);
+    c.DrawText(4, cell_height, "RAM", active_theme().plot_text);
     if (const auto memory_load = system_memory_load(memory))
-    {   draw_percent(cell_height, *memory_load, graph_color);
+    {   draw_percent(cell_height, *memory_load, active_theme().graph);
         const hwinfo::Bytes used
         {   memory->total.value - memory->available.value
         };
         c.DrawText
         (   load_percent_x + 2 * (percent_cells + 1), cell_height
         ,   std::format("({:.1GiB}/{:.1GiB})", used, memory->total)
-        ,   Color::White
+        ,   active_theme().text
         );
     }
     else
@@ -206,10 +206,10 @@ inline ftxui::Element ram_information
 ,   ftxui::Component const& modules
 )
 {   using namespace ftxui;
-    Elements information_rows{new_info_box(std::move(rows)), separator()};
+    Elements information_rows{new_info_box(std::move(rows)), info_separator()};
     if (modules->ChildCount())
         information_rows.push_back(modules->Render());
-    return vbox(std::move(information_rows)) | border;
+    return vbox(std::move(information_rows)) | borderStyled(active_theme().info_border);
 }
 
 inline ftxui::Element ram_content

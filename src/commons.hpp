@@ -18,6 +18,8 @@
 
 #include <ftxui/ftxui.hpp>
 
+#include "theme.hpp"
+
 namespace detail {
 
 // Plots show the last `window` seconds, with the newest sample at the right edge
@@ -36,14 +38,6 @@ inline double sample_slots(std::size_t age, double interval = 1.0)
 {   return static_cast<double>(age) * interval;
 }
 
-// Colors used in the UI. They must be consolidated in a theme class or struct,
-// but for now they are just free constants defined here.
-inline const auto text_color = ftxui::Color::RGB(197, 207, 245);
-inline const auto graph_color = ftxui::Color::RGB(198, 160, 246);
-inline const auto pid_color = ftxui::Color::Yellow;
-inline const auto plot_border_color = ftxui::Color::RGB(126, 133, 163);
-inline const auto plot_background = ftxui::Color::RGB(24, 26, 38);
-
 inline std::string join(auto&& range, std::string_view separator = ",")
 {   std::string out;
     for (const auto& value : range)
@@ -54,23 +48,21 @@ inline std::string join(auto&& range, std::string_view separator = ",")
 // Canvas nodes overwrite whole cells, so bgcolor() cannot be used on them;
 // the background has to be set on every cell before anything is drawn.
 inline void paint_background(ftxui::Canvas& c)
-{   for (int y = 0; y < c.height(); y += 4)
+{   const auto background = active_theme().plot_background;
+    for (int y = 0; y < c.height(); y += 4)
         for (int x = 0; x < c.width(); x += 2)
             c.Style
             (   x, y
-            ,   [](ftxui::Cell& cell) { cell.background_color = plot_background; }
+            ,   [background](ftxui::Cell& cell)
+                {   cell.background_color = background;
+                }
             );
 }
 
-// Continuous shade from green (0) through yellow and orange to red (1)
+// Continuous shade along the theme's load gradient: from green (0) through
+// yellow and orange to red (1) in the default theme
 inline ftxui::Color load_color(double load)
-{   struct stop { double at; int r, g, b; };
-    static constexpr stop stops[] =
-    {   {0.00,  80, 200,  80}
-    ,   {0.50, 240, 220,  60}
-    ,   {0.75, 245, 150,  50}
-    ,   {1.00, 230,  60,  60}
-    };
+{   const auto& stops = active_theme().load;
     load = std::clamp(load, 0.0, 1.0);
     for (std::size_t i = 1; i < std::size(stops); ++i)
     {   if (load > stops[i].at)
@@ -81,9 +73,14 @@ inline ftxui::Color load_color(double load)
         const auto mix = [t](int u, int v)
         {   return static_cast<std::uint8_t>(std::lround(u + (v - u) * t));
         };
-        return ftxui::Color::RGB(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
+        return ftxui::Color::RGB
+        (   mix(a.color.r, b.color.r)
+        ,   mix(a.color.g, b.color.g)
+        ,   mix(a.color.b, b.color.b)
+        );
     }
-    return ftxui::Color::RGB(stops[3].r, stops[3].g, stops[3].b);
+    const auto& last = stops.back().color;
+    return ftxui::Color::RGB(last.r, last.g, last.b);
 }
 
 // Wireframe surface in the style of canvas_animated.cpp's "2D gaussian plot".
@@ -176,14 +173,14 @@ ftxui::Element plot_2d_mesh
                         c.DrawText
                         (   (x / 2) * 2 - 2 * (string_width(marker) + 1)
                         ,   !percent && !time_label.empty() ? height - 4 : (y / 4) * 4
-                        ,   marker, Color::White
+                        ,   marker, active_theme().axis
                         );
                     }
                 if (!time_label.empty())
                 {   const int x = project(cols - 1, 0, 0).first;
                     c.DrawText
                     (   2 * (x / 2 + 1)
-                    ,   height - 4, time_label, Color::White
+                    ,   height - 4, time_label, active_theme().axis
                     );
                 }
             };
@@ -260,7 +257,10 @@ ftxui::Element plot_2d_mesh
     ;
     Elements content;
     if (!title.empty())
-    {   content.push_back(text(std::move(title)) | ftxui::bold | hcenter);
+    {   content.push_back
+        (   text(std::move(title))
+            | color(active_theme().plot_text) | ftxui::bold | hcenter
+        );
         content.push_back(separator());
     }
     content.push_back
@@ -275,7 +275,7 @@ ftxui::Element plot_2d_mesh
     if (!legend.empty())
         content.push_back(text(std::move(legend)) | dim | hcenter);
     return vbox(std::move(content))
-    |   borderStyled(plot_border_color)
+    |   borderStyled(active_theme().plot_border)
     |   flex
     ;
 }
@@ -310,6 +310,10 @@ ftxui::Element plot_2d_mesh
     );
 }
 
+inline ftxui::Element info_separator()
+{   return ftxui::separator() | ftxui::color(active_theme().info_border);
+}
+
 inline ftxui::Element new_info_row(std::string label, std::string value)
 {   using namespace ftxui;
     value[0] = std::toupper(value[0]);
@@ -317,7 +321,7 @@ inline ftxui::Element new_info_row(std::string label, std::string value)
     (   {   text(std::move(label))
         |   dim
         |   size(WIDTH, EQUAL, 16)
-        ,   separator()
+        ,   info_separator()
         ,   text(std::format(" {}", value))
         }
     );
@@ -341,7 +345,7 @@ inline ftxui::Element new_info_box
     }
     return hbox
     (   {   vbox(std::move(labels))
-        ,   separator()
+        ,   info_separator()
         ,   vbox(std::move(values))
         }
     );

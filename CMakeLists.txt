@@ -22,7 +22,7 @@ endif()
 #
 project(
   top++
-  VERSION 0.14.0
+  VERSION 0.15.0
   LANGUAGES CXX
   DESCRIPTION "Multiplatform system information and monitoring tool"
   HOMEPAGE_URL "https://github.com/arminms/topplusplus"

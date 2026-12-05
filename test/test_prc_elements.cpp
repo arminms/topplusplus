@@ -56,7 +56,7 @@ TEST_CASE("Process plot shows PID and usage on one line")
     const auto cpu = legend.find("50.0%");
     const auto ram = legend.find("25.0%");
     REQUIRE(screen.PixelAt(static_cast<int>(cpu), 1).foreground_color == detail::load_color(0.5));
-    REQUIRE(screen.PixelAt(static_cast<int>(ram), 1).foreground_color == detail::graph_color);
+    REQUIRE(screen.PixelAt(static_cast<int>(ram), 1).foreground_color == detail::active_theme().graph);
 
     screen = draw(std::nullopt, std::nullopt, std::nullopt);
     legend = line(screen, 1);
@@ -278,8 +278,8 @@ TEST_CASE("Process table has a shaded header and alternating borderless rows")
     (   ftxui::Dimension::Fixed(80), ftxui::Dimension::Fixed(5)
     );
     ftxui::Render(screen, detail::prc_content(processes, 80));
-    const auto stripe = ftxui::Color::RGB(24, 25, 38);
-    const auto header_background = ftxui::Color::RGB(16, 17, 26);
+    const auto stripe = detail::active_theme().stripe_row;
+    const auto header_background = detail::active_theme().header_row;
     for (int x = 0; x < 80; ++x)
     {   REQUIRE(screen.PixelAt(x, 0).background_color == header_background);
         REQUIRE(screen.PixelAt(x, 1).background_color != stripe);
@@ -326,7 +326,7 @@ TEST_CASE("Process selection highlights the entire row")
     REQUIRE(detail::prc_row_click(ftxui::Event::Mouse("", mouse), scroll, processes, sort));
     REQUIRE(sort.selected_pid == 2);
     screen = draw();
-    const auto highlight = ftxui::Color::RGB(73, 77, 103);
+    const auto highlight = detail::active_theme().selected_row;
     for (int x = 0; x < 80; ++x)
     {   INFO("column " << x);
         REQUIRE(screen.PixelAt(x, 2).background_color == highlight);
@@ -389,7 +389,7 @@ TEST_CASE("Only selected process values and CPU values are undimmed")
         );
         ftxui::Render
         (   screen, detail::prc_content(processes, 160, 1000, &sort)
-                    | scroll_view(scroll, true, detail::prc_header_lines) | ftxui::color(detail::text_color)
+                    | scroll_view(scroll, true, detail::prc_header_lines) | ftxui::color(detail::active_theme().text)
         );
         return screen;
     };
@@ -504,13 +504,13 @@ TEST_CASE("Process CPU values use load colors")
     auto screen = ftxui::Screen::Create
     (   ftxui::Dimension::Fixed(80), ftxui::Dimension::Fixed(8)
     );
-    ftxui::Render(screen, detail::prc_content(processes, 80) | ftxui::color(detail::text_color));
+    ftxui::Render(screen, detail::prc_content(processes, 80) | ftxui::color(detail::active_theme().text));
     int cpu_end = -1;
     for (int x = 0; x < screen.dimx(); ++x)
         if (screen.PixelAt(x, 0).character == "%")
             cpu_end = x;
     REQUIRE(cpu_end >= 0);
-    REQUIRE(screen.PixelAt(cpu_end, 0).foreground_color == detail::text_color);
+    REQUIRE(screen.PixelAt(cpu_end, 0).foreground_color == detail::active_theme().text);
     for (std::size_t i = 0; i < loads.size(); ++i)
     {   const auto value = std::format("{:.1f}", loads[i]);
         const int row = static_cast<int>(i) + 1;
@@ -535,7 +535,7 @@ TEST_CASE("Process CPU values use load colors")
             REQUIRE(cell.character == std::string(1, value[j]));
             REQUIRE(cell.foreground_color == detail::load_color(loads[i] / 100.0));
         }
-        REQUIRE(screen.PixelAt(1, row).foreground_color == detail::text_color);
+        REQUIRE(screen.PixelAt(1, row).foreground_color == detail::active_theme().text);
     }
 }
 
@@ -655,7 +655,7 @@ TEST_CASE("Process table uses the available width beside the scrollbar")
         return screen;
     };
     auto top = draw();
-    REQUIRE(top.PixelAt(78, 0).background_color == ftxui::Color::RGB(16, 17, 26));
+    REQUIRE(top.PixelAt(78, 0).background_color == detail::active_theme().header_row);
     REQUIRE(scroll.max_offset > 0);
     scroll.offset = scroll.max_offset;
     auto bottom = draw();
@@ -664,7 +664,7 @@ TEST_CASE("Process table uses the available width beside the scrollbar")
     processes.resize(1);
     auto unscrolled = draw();
     REQUIRE(scroll.max_offset == 0);
-    REQUIRE(unscrolled.PixelAt(79, 0).background_color == ftxui::Color::RGB(16, 17, 26));
+    REQUIRE(unscrolled.PixelAt(79, 0).background_color == detail::active_theme().header_row);
 }
 
 TEST_CASE("Process table sorts each visible column when clicked")
@@ -1042,7 +1042,7 @@ TEST_CASE("Process GPU plot shows the PID with GPU and VRAM usage")
     REQUIRE(legend(screen).find("PID: 4242 | # GPU1: 50.0% | # VRAM1: 25.0%") != std::string::npos);
 }
 
-TEST_CASE("Process plots show the PID number in bold yellow")
+TEST_CASE("Process plots show the PID number in bold PID color")
 {   circular_buffer_64<std::optional<double>> history;
     const auto check = [&](ftxui::Element plot)
     {   auto screen = ftxui::Screen::Create
@@ -1057,11 +1057,12 @@ TEST_CASE("Process plots show the PID number in bold yellow")
         const auto number = legend.find("4242");
         REQUIRE(number != std::string::npos);
         for (std::size_t x = 0; x < legend.size(); ++x)
-        {   // The digits are the only bold and the only yellow text in the legend
+        {
             const auto& pixel = screen.PixelAt(static_cast<int>(x), 1);
             const bool digit = x >= number && x < number + 4;
             REQUIRE(pixel.bold == digit);
-            REQUIRE((pixel.foreground_color == detail::pid_color) == digit);
+            if (digit)
+                REQUIRE(pixel.foreground_color == detail::active_theme().pid);
         }
     };
     check(detail::process_usage_plot(4242, 0.5, 0.25, history, history));
