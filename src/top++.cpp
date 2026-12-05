@@ -207,7 +207,7 @@ int main()
     const int sys_tab_index = has_gpu_tab ? 4 : 3;
     int tab_index = prc_tab_index;
     std::vector<std::string> tab_entries =
-    {   "  PRC  "
+    {   "  TOP  "
     ,   "  CPU  "
     ,   "  GPU  "
     ,   "  RAM  "
