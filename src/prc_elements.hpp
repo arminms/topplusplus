@@ -314,10 +314,9 @@ struct prc_sort_state
     std::optional<uint32_t> selected_pid;
     bool tree = false;
     bool per_core = false;
+    std::string filter;
     std::unordered_map<uint32_t, uint64_t> collapsed;
     std::unordered_map<uint32_t, int> tree_marker_offsets;
-    ftxui::Box tree_button;
-    ftxui::Box per_core_button;
     std::array<ftxui::Box, static_cast<std::size_t>(prc_column::count)> headers;
     std::vector<prc_column> visible;
 };
@@ -337,6 +336,12 @@ inline std::vector<process_row> prc_rows
     ordered.reserve(processes.size());
     for (const auto& process : processes)
         ordered.push_back({&process, process_command(process), process_text(process.username)});
+    const auto matches = [sort](const process_row& row)
+    {   return !sort || sort->filter.empty()
+            || std::to_string(row.process->pid).find(sort->filter) != std::string::npos
+            || row.username.find(sort->filter) != std::string::npos
+            || row.command.find(sort->filter) != std::string::npos;
+    };
     if (sort && sort->column)
     {   const auto less = [column = *sort->column](const process_row& a, const process_row& b)
         {   const auto& x = *a.process;
@@ -367,7 +372,9 @@ inline std::vector<process_row> prc_rows
         {   return sort->descending ? less(b, a) : less(a, b); });
     }
     if (!sort || !sort->tree)
+    {   std::erase_if(ordered, [&](const auto& row) { return !matches(row); });
         return ordered;
+    }
 
     std::vector<std::size_t> rank(processes.size());
     for (std::size_t i = 0; i < ordered.size(); ++i)
@@ -384,12 +391,13 @@ inline std::vector<process_row> prc_rows
             const bool last = i + 1 == nodes.size();
             auto row = ordered[rank[node.proc_index]];
             row.prefix = root ? "" : indent + (last ? "└─ " : "├─ ");
-            row.has_children = !node.children.empty();
+            row.has_children = !node.children.empty() && sort->filter.empty();
             const auto collapsed = sort->collapsed.find(row.process->pid);
             const bool closed = collapsed != sort->collapsed.end()
                 && collapsed->second == row.process->start_time_raw;
-            tree_rows.push_back(std::move(row));
-            if (!closed)
+            if (matches(row))
+                tree_rows.push_back(std::move(row));
+            if (!closed || !sort->filter.empty())
                 self(self, node.children, root ? "" : indent + (last ? "   " : "│  "), false);
         }
     };
@@ -451,16 +459,6 @@ inline bool prc_sort_click
         || !scroll.view.Contain(mouse.x, mouse.y)
         || mouse.y != scroll.view.y_min)
         return false;
-    if (!sort.visible.empty()
-        && mouse.x >= sort.per_core_button.x_min && mouse.x <= sort.per_core_button.x_max)
-    {   sort.per_core = !sort.per_core;
-        return true;
-    }
-    if (!sort.visible.empty()
-        && mouse.x >= sort.tree_button.x_min && mouse.x <= sort.tree_button.x_max)
-    {   sort.tree = !sort.tree;
-        return true;
-    }
     for (const auto column : sort.visible)
     {   const auto& box = sort.headers[static_cast<std::size_t>(column)];
         if (mouse.x < box.x_min || mouse.x > box.x_max)
@@ -494,8 +492,16 @@ inline ftxui::Element prc_content
         });
     }
     if (processes.empty())
+    {   if (sort)
+            sort->selected_pid.reset();
         return text("No processes available (enumeration may have failed)");
+    }
     auto ordered = prc_rows(processes, sort);
+    if (sort && !sort->filter.empty()
+        && std::none_of(ordered.begin(), ordered.end(), [&](const auto& row)
+           { return sort->selected_pid == row.process->pid; }))
+        sort->selected_pid = ordered.empty() ? std::nullopt
+            : std::optional<uint32_t>(ordered.front().process->pid);
     if (sort && !sort->selected_pid && !ordered.empty())
         sort->selected_pid = ordered.front().process->pid;
 
@@ -627,7 +633,7 @@ inline ftxui::Element prc_content
         fixed_width = 2 * static_cast<int>(column_widths.size()) + 1;
         for (const auto column_width : column_widths)
             fixed_width += column_width;
-        // Leave room for both controls and a scrollbar.
+        // Keep enough room for commands and the scrollbar at narrow widths.
         if (!sort || width - fixed_width >= 19)
             break;
         if (show_io)
@@ -650,21 +656,7 @@ inline ftxui::Element prc_content
         sort->tree_marker_offsets.clear();
     for (std::size_t i = 0; i < rows.size(); ++i)
     {   Element command;
-        if (i == 0 && sort)
-        {   auto button = text("[tree]") | reflect(sort->tree_button);
-            if (sort->tree)
-                button |= inverted;
-            auto per_core = text("[per-core]") | reflect(sort->per_core_button);
-            if (sort->per_core)
-                per_core |= inverted;
-            auto label = command_width >= string_width(commands[i]) + 19
-                ? text(std::move(commands[i])) : text("");
-            command = hbox
-                ({std::move(label), filler(), std::move(per_core), text(" "), std::move(button)})
-                | size(WIDTH, LESS_THAN, command_width);
-        }
-        else
-        {   if (sort && sort->tree)
+        {   if (i > 0 && sort && sort->tree)
             {   const auto& entry = ordered[i - 1];
                 auto prefix = entry.prefix;
                 const int prefix_limit = std::max
