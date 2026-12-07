@@ -420,8 +420,8 @@ int main()
             ?   std::strftime(time_buffer, sizeof(time_buffer), "%H:%M:%S", local_time)
             :   0;
             const auto system_time_info = formatted_time
-            ?   text(std::format("System time: {}", time_buffer))
-            :   text("System time unavailable");
+            ?   text(std::format("{}", time_buffer))
+            :   text("hh:mm:ss");
             return vbox
             (   {   hbox
                     (   {   text(" ")
