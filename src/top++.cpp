@@ -423,18 +423,17 @@ int main()
             ?   text(std::format("{}", time_buffer))
             :   text("hh:mm:ss");
             return vbox
-            (   {   hbox
-                    (   {   text(" ")
-                        ,   host_info | ftxui::bold | color(theme.accent)
-                        ,   filler()
-                        ,   uptime_info | color(theme.text)
-                        ,   text(" | ") | color(theme.button_separator)
-                        ,   system_time_info | color(theme.text)
-                        ,   text(" | ") | color(theme.button_separator)
-                        ,   text(std::format("FPS: {:.0f}", fps)) | color(theme.text)
-                        ,   filler()
-                        ,   exit_button->Render()
-                        }
+            (   {   detail::center_between
+                    (   hbox({text(" "), host_info | ftxui::bold | color(theme.accent)})
+                    ,   hbox
+                        (   {   uptime_info | color(theme.text)
+                            ,   text(" | ") | color(theme.button_separator)
+                            ,   system_time_info | color(theme.text)
+                            ,   text(" | ") | color(theme.button_separator)
+                            ,   text(std::format("FPS: {:.0f}", fps)) | color(theme.text)
+                            }
+                        )
+                    ,   exit_button->Render()
                     )
                     |   borderRounded
                     |   bgcolor(theme.background)

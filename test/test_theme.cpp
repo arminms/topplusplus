@@ -5,6 +5,25 @@
 
 #include "commons.hpp"
 
+TEST_CASE("Top bar status stays centered between unequal sides")
+{   for (const int width : {40, 41, 80})
+    {   auto screen = ftxui::Screen::Create
+        (   ftxui::Dimension::Fixed(width), ftxui::Dimension::Fixed(1)
+        );
+        ftxui::Render
+        (   screen, detail::center_between
+            (   ftxui::text("long host name"), ftxui::text("STATUS"), ftxui::text("[x]")
+            )
+        );
+        const auto row = screen.ToString();
+        const auto position = row.find("STATUS");
+        REQUIRE(position != std::string::npos);
+        REQUIRE(position == static_cast<std::size_t>((width - 6) / 2));
+        REQUIRE(row.find("long host name") == 0);
+        REQUIRE(row.find("[x]") == static_cast<std::size_t>(width - 3));
+    }
+}
+
 TEST_CASE("Switching themes changes the colors the UI draws with")
 {   const auto first = detail::themes().front().name;
     REQUIRE(first == "Dark");
