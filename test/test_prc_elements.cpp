@@ -107,14 +107,14 @@ TEST_CASE("Process plot reflects normalized CPU values and history")
         );
         ftxui::Render
         (   screen, detail::process_usage_plot
-            (   1, sysproc::process_cpu_load(200, per_core, 4), std::nullopt
-            ,   per_core ? scaled : raw, ram
+            (   1, sysproc::process_cpu_load(200, !per_core, 4), std::nullopt
+            ,   per_core ? raw : scaled, ram
             )
         );
         return screen;
     };
-    auto single = draw(false);
-    auto total = draw(true);
+    auto single = draw(true);
+    auto total = draw(false);
     const auto legend = [](ftxui::Screen& screen)
     {   std::string result;
         for (int x = 0; x < screen.dimx(); ++x)
@@ -154,7 +154,7 @@ TEST_CASE("Process table shows sampled information and adapts to width")
     const std::vector processes{process};
 
     const auto compact = render
-    (   detail::prc_content(processes, 80, 1024ull * 1024 * 1024), 80
+    (   detail::prc_content(processes, 80, 1024ull * 1024 * 1024, nullptr, 1), 80
     );
     REQUIRE(compact.find("123") != std::string::npos);
     REQUIRE(compact.find("alice") != std::string::npos);
@@ -166,7 +166,7 @@ TEST_CASE("Process table shows sampled information and adapts to width")
     REQUIRE(compact.find("IO/R") == std::string::npos);
 
     const auto wide = render
-    (   detail::prc_content(processes, 160, 1024ull * 1024 * 1024), 160
+    (   detail::prc_content(processes, 160, 1024ull * 1024 * 1024, nullptr, 1), 160
     );
     REQUIRE(wide.find("Running") != std::string::npos);
     REQUIRE(wide.find("IO/R") != std::string::npos);
@@ -174,7 +174,7 @@ TEST_CASE("Process table shows sampled information and adapts to width")
     REQUIRE(wide.find("2.00 K/s") != std::string::npos);
     REQUIRE(wide.find("3.00 K/s") != std::string::npos);
 
-    const auto narrow = render(detail::prc_content(processes, 35), 35);
+    const auto narrow = render(detail::prc_content(processes, 35, 0, nullptr, 1), 35);
     REQUIRE(narrow.find("123") != std::string::npos);
     REQUIRE(narrow.find("125.5") != std::string::npos);
     REQUIRE(narrow.find("worker") != std::string::npos);
@@ -218,7 +218,7 @@ TEST_CASE("Process table keeps its header aligned while scrolling")
         {   auto screen = ftxui::Screen::Create
             (   ftxui::Dimension::Fixed(width), ftxui::Dimension::Fixed(7)
             );
-            ftxui::Render(screen, detail::prc_content(processes, width) | scroll_view(scroll, true, detail::prc_header_lines));
+            ftxui::Render(screen, detail::prc_content(processes, width, 0, nullptr, 1) | scroll_view(scroll, true, detail::prc_header_lines));
             return screen;
         };
         const auto line = [&](ftxui::Screen& screen, int y)
@@ -349,7 +349,7 @@ TEST_CASE("Process table keeps large numeric values readable")
     process.memory_bytes = UINT64_MAX;
     process.name = "worker";
     const auto output = render
-    (   detail::prc_content({process}, 100, 1024ull * 1024 * 1024), 100
+    (   detail::prc_content({process}, 100, 1024ull * 1024 * 1024, nullptr, 1), 100
     );
     REQUIRE(output.find("4294967295") != std::string::npos);
     REQUIRE(output.find("1.2e+08") != std::string::npos);
@@ -402,7 +402,7 @@ TEST_CASE("Process selection highlights the entire row")
         (   ftxui::Dimension::Fixed(80), ftxui::Dimension::Fixed(6)
         );
         ftxui::Render
-        (   screen, detail::prc_content(processes, 80, 0, &sort)
+        (   screen, detail::prc_content(processes, 80, 0, &sort, 1)
                     | scroll_view(scroll, true, detail::prc_header_lines)
         );
         return screen;
@@ -478,7 +478,7 @@ TEST_CASE("Only selected process values and CPU values are undimmed")
         (   ftxui::Dimension::Fixed(160), ftxui::Dimension::Fixed(6)
         );
         ftxui::Render
-        (   screen, detail::prc_content(processes, 160, 1000, &sort)
+        (   screen, detail::prc_content(processes, 160, 1000, &sort, 1)
                     | scroll_view(scroll, true, detail::prc_header_lines) | ftxui::color(detail::active_theme().text)
         );
         return screen;
@@ -594,7 +594,7 @@ TEST_CASE("Process CPU values use load colors")
     auto screen = ftxui::Screen::Create
     (   ftxui::Dimension::Fixed(80), ftxui::Dimension::Fixed(8)
     );
-    ftxui::Render(screen, detail::prc_content(processes, 80) | ftxui::color(detail::active_theme().text));
+    ftxui::Render(screen, detail::prc_content(processes, 80, 0, nullptr, 1) | ftxui::color(detail::active_theme().text));
     int cpu_end = -1;
     for (int x = 0; x < screen.dimx(); ++x)
         if (screen.PixelAt(x, 0).character == "%")
@@ -688,7 +688,7 @@ TEST_CASE("Process table right-aligns numeric columns at each layout width")
         );
         ftxui::Render
         (   screen
-        ,   detail::prc_content({first, second}, width, 1000ull * 1024 * 1024)
+        ,   detail::prc_content({first, second}, width, 1000ull * 1024 * 1024, nullptr, 1)
         );
         const auto line = [&](int y)
         {   std::string result;
@@ -988,7 +988,7 @@ TEST_CASE("Process table keeps command header at responsive widths")
     }
 }
 
-TEST_CASE("Process per-core toggle normalizes table usage without changing sorting")
+TEST_CASE("Process per-core toggle selects raw table usage without changing sorting")
 {   sysproc::process_info first;
     first.pid = 1;
     first.name = "first";
@@ -1006,21 +1006,23 @@ TEST_CASE("Process per-core toggle normalizes table usage without changing sorti
                      | scroll_view(scroll, true, detail::prc_header_lines), 80, 4);
     };
     auto output = draw(4);
-    REQUIRE(output.find("200.0") != std::string::npos);
-    sort.per_core = true;
-    REQUIRE(sort.per_core);
-    REQUIRE(sort.column == detail::prc_column::cpu);
-    REQUIRE_FALSE(sort.tree);
-    output = draw(4);
     REQUIRE(output.find("50.0") != std::string::npos);
     REQUIRE(output.find("25.0") != std::string::npos);
     REQUIRE(output.find("first") < output.find("second"));
     output = draw(0);
     REQUIRE(output.find("--") != std::string::npos);
     REQUIRE(output.find("200.0") == std::string::npos);
+    sort.per_core = true;
+    REQUIRE(sort.per_core);
+    REQUIRE(sort.column == detail::prc_column::cpu);
+    REQUIRE_FALSE(sort.tree);
+    output = draw(4);
+    REQUIRE(output.find("200.0") != std::string::npos);
+    REQUIRE(output.find("100.0") != std::string::npos);
+    REQUIRE(output.find("first") < output.find("second"));
+    REQUIRE(draw(0).find("200.0") != std::string::npos);
     sort.per_core = false;
     REQUIRE_FALSE(sort.per_core);
-    REQUIRE(draw(0).find("200.0") != std::string::npos);
 
     processes.resize(10, first);
     draw(4);

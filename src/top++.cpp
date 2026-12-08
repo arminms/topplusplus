@@ -266,7 +266,7 @@ int main()
                 {   if (process.pid != *prc_sort.selected_pid)
                         continue;
                     process_cpu = sysproc::process_cpu_load
-                    (   process.cpu_percent, prc_sort.per_core
+                    (   process.cpu_percent, !prc_sort.per_core
                     ,   monitors().cpu ? monitors().cpu->per_thread.size() : 0
                     );
                     if (monitors().memory
@@ -283,8 +283,8 @@ int main()
                 ,   process_cpu
                 ,   process_ram
                 ,   !prc_sort.selected_pid ? empty_history
-                    : prc_sort.per_core ? monitors.process_system_cpu_history()
-                                        : monitors.process_cpu_history()
+                    : prc_sort.per_core ? monitors.process_cpu_history()
+                                        : monitors.process_system_cpu_history()
                 ,   prc_sort.selected_pid ? monitors.process_ram_history() : empty_history
                 ,   monitors.interval_seconds()
                 )

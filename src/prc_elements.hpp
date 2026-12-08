@@ -552,14 +552,12 @@ inline ftxui::Element prc_content
             cell(prc_column::threads, process ? std::to_string(process->thread_count) : "THR", 10, true);
         }
         const auto cpu_load = process
-            ? sysproc::process_cpu_load(process->cpu_percent, sort && sort->per_core, logical_cpus)
+            ? sysproc::process_cpu_load(process->cpu_percent, !(sort && sort->per_core), logical_cpus)
             : std::nullopt;
         cell
         (   prc_column::cpu
         ,   process
-            ?   sort && sort->per_core
-                ? (cpu_load ? process_number(*cpu_load * 100.0, cpu_width) : "--")
-                : process_number(process->cpu_percent, cpu_width)
+            ?   cpu_load ? process_number(*cpu_load * 100.0, cpu_width) : "--"
             :   "CPU%"
         ,   cpu_width, true, true
         );
