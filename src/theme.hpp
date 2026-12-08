@@ -27,9 +27,10 @@ struct load_stop
 struct theme
 {   std::string_view name;
     ftxui::Color text;              // Regular text
-    ftxui::Color plot_text;          // Text labels in plots
+    ftxui::Color plot_text;         // Text labels in plots
     ftxui::Color accent;            // Logo and the active tab
     ftxui::Color frame;             // Outer frame, tabs and boxes
+    ftxui::Color button_separator;  // Separators between buttons and controls
     ftxui::Color background;        // Application background
     ftxui::Color plot_border;       // Borders of plots and their cells
     ftxui::Color info_border;       // Borders of information boxes
@@ -51,6 +52,7 @@ inline theme obsidian()
     ,   .plot_text = Color::RGB(197, 207, 245)
     ,   .accent = Color::RGB(138, 92, 245)
     ,   .frame = Color::RGB(126, 133, 163)
+    ,   .button_separator = Color::RGB(73, 77, 103)
     ,   .background = Color::RGB(36, 39, 58)
     ,   .plot_border = Color::RGB(126, 133, 163)
     ,   .info_border = Color::RGB(126, 133, 163)
@@ -79,6 +81,7 @@ inline theme dark()
     ,   .plot_text = Color::RGB(191, 191, 191)
     ,   .accent = Color::RGB(57, 148, 188)
     ,   .frame = Color::RGB(110, 111, 112)
+    ,   .button_separator = Color::RGB(60, 61, 62)
     ,   .background = Color::RGB(25, 26, 27)
     ,   .plot_border = Color::RGB(68, 68, 68)
     ,   .info_border = Color::RGB(68, 68, 68)
@@ -107,6 +110,7 @@ inline theme light()
     ,   .plot_text = Color::RGB(76, 79, 105)
     ,   .accent = Color::RGB(0, 105, 204)
     ,   .frame = Color::RGB(164, 165, 166)
+    ,   .button_separator = Color::RGB(218, 219, 220)
     ,   .background = Color::RGB(250, 250, 253)
     ,   .plot_border = Color::RGB(218, 219, 220)
     ,   .info_border = Color::RGB(218, 219, 220)

@@ -230,7 +230,7 @@ int main()
             , vbox
               (   {text(" "), text(process_message), text(" ")
                   , process_error ? no_button->Render()
-                                  : hbox({yes_button->Render(), text(" | "), no_button->Render()})
+                                  : hbox({yes_button->Render(), text(" | ") | color(detail::active_theme().button_separator), no_button->Render()})
                   , text(" ")
                   }
               )
@@ -306,10 +306,10 @@ int main()
                     )
                 );
             auto first_controls = hbox
-            (   {text(" "), per_core_button->Render(), text(" | ") | dim, tree_button->Render()}
+            (   {text(" "), per_core_button->Render(), text(" | ") | color(detail::active_theme().button_separator), tree_button->Render()}
             );
             auto action_controls = hbox
-            (   {terminate_button->Render(), text(" | ") | dim, kill_button->Render()}
+            (   {terminate_button->Render(), text(" | ") | color(detail::active_theme().button_separator), kill_button->Render()}
             );
             auto filter_control = filter_button->Render();
             if (editing_filter)
@@ -323,11 +323,11 @@ int main()
                 );
             else
             {   auto last_controls = hbox
-                (   {std::move(action_controls), text(" | ") | dim, std::move(filter_control)}
+                (   {std::move(action_controls), text(" | ") | color(detail::active_theme().button_separator), std::move(filter_control)}
                 );
                 toolbar = screen.dimx() < (editing_filter ? 80 : 65)
                     ? vbox({std::move(first_controls), std::move(last_controls)})
-                    : hbox({std::move(first_controls), text(" | ") | dim, std::move(last_controls)});
+                    : hbox({std::move(first_controls), text(" | ") | color(detail::active_theme().button_separator), std::move(last_controls)});
             }
             return vbox
             (   {   detail::process_plot_grid(std::move(plots), screen.dimx())
@@ -428,9 +428,9 @@ int main()
                         ,   host_info | ftxui::bold | color(theme.accent)
                         ,   filler()
                         ,   uptime_info | color(theme.text)
-                        ,   text(" | ") | dim
+                        ,   text(" | ") | color(theme.button_separator)
                         ,   system_time_info | color(theme.text)
-                        ,   text(" | ") | dim
+                        ,   text(" | ") | color(theme.button_separator)
                         ,   text(std::format("FPS: {:.0f}", fps)) | color(theme.text)
                         ,   filler()
                         ,   exit_button->Render()

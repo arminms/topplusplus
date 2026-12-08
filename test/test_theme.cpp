@@ -10,10 +10,12 @@ TEST_CASE("Switching themes changes the colors the UI draws with")
     REQUIRE(first == "Dark");
     REQUIRE(detail::active_theme().name == first);
     const auto dark_idle = detail::load_color(0.0);
+    const auto dark_separator = detail::active_theme().button_separator;
 
     REQUIRE(detail::set_theme("Light"));
     REQUIRE(detail::active_theme().name == "Light");
     REQUIRE(detail::load_color(0.0) != dark_idle);
+    REQUIRE(detail::active_theme().button_separator != dark_separator);
 
     REQUIRE(detail::set_theme("Obsidian"));
     REQUIRE(detail::load_color(0.0) != dark_idle);
@@ -29,4 +31,5 @@ TEST_CASE("Switching themes changes the colors the UI draws with")
 
     REQUIRE(detail::set_theme(first));
     REQUIRE(detail::load_color(0.0) == dark_idle);
+    REQUIRE(detail::active_theme().button_separator == dark_separator);
 }
