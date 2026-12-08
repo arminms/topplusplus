@@ -22,6 +22,24 @@
 
 namespace detail {
 
+inline ftxui::Element center_between
+(   ftxui::Element left, ftxui::Element middle, ftxui::Element right
+)
+{   left->ComputeRequirement();
+    right->ComputeRequirement();
+    const int side_width = std::max(left->requirement().min_x, right->requirement().min_x);
+    return ftxui::hbox
+    (   {   ftxui::hbox({std::move(left), ftxui::filler()})
+            | ftxui::size(ftxui::WIDTH, ftxui::GREATER_THAN, side_width)
+            | ftxui::xflex
+        ,   std::move(middle)
+        ,   ftxui::hbox({ftxui::filler(), std::move(right)})
+            | ftxui::size(ftxui::WIDTH, ftxui::GREATER_THAN, side_width)
+            | ftxui::xflex
+        }
+    );
+}
+
 // Plots show the last `window` seconds, with the newest sample at the right edge
 constexpr std::size_t window = 60;
 
