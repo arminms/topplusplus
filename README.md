@@ -4,6 +4,15 @@
 Multiplatform system information and monitoring tool in `C++23`. Under the hood,
 `top++` rely on two other awsome C++ libraries: [FTXUI](https://github.com/ArthurSonzogni/FTXUI) for the terminal user interface, and [lfreist-hwinfo](https://github.com/lfreist/hwinfo) for hardware detection.
 
+## Table of contents
+- [Features](#features)
+- [Installation](#installation)
+  - [Linux/WSL](#linuxwsl)
+  - [macOS](#macos)
+  - [Windows](#windows)
+  - [Homebrew (macOS, Linux and WSL)](#homebrew-macos-linux-and-wsl)
+- [Building from source](#building-from-source)
+
 ## Features
 * Multiplatform (Linux/macOS/Windows)
 * Out of the box support for GPUs (AMD/Apple/Intel/NVIDIA)
@@ -14,7 +23,8 @@ Multiplatform system information and monitoring tool in `C++23`. Under the hood,
 ## Installation
 Run one of the following commands depending on your platform. You can use the same commands to update to the latest version if you've already installed it. Once done, you can run it by entering `top++`.
 
-### Linux
+### Linux/WSL
+On Linux, you can install it in a local folder in your path by running the following command:
 ```sh
 curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/top++-linux-x86_64.tar.gz | tar -xz -C ~/.local
 ```
@@ -24,12 +34,19 @@ On macOS, there is no local folder in the path by default. So, the following com
 ```sh
 sudo curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/top++-macos-universal.tar.gz | tar -xz -C /usr/local
 ```
+Alternatively, you can use [Homebrew](https://brew.sh/) as described [below](#homebrew-macos-linux-and-wsl).
 
 ### Windows
 You have to use `Command Prompt` for this. It doesn't work in `Windows PowerShell` (YOU HAVE BEEN WARNED).
 
 ```sh
 curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/top++-windows-x86_64.tar.gz | tar --strip-components=1 -xz -C %USERPROFILE%\AppData\Local\Microsoft\WindowsApps
+```
+
+### Homebrew (macOS, Linux and WSL)
+If you have already installed [Homebrew](https://brew.sh/), the recommended way to install the macOS version is the following commnad:
+```
+brew install arminms/tap/topplusplus
 ```
 
 ## Building from source
