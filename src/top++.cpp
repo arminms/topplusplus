@@ -6,6 +6,7 @@
 #include <ctime>
 #include <limits>
 #include <format>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -16,11 +17,16 @@
 #include "ram_elements.hpp"
 #include "prc_elements.hpp"
 #include "detail/process_control.hpp"
+#include "detail/terminal_exit.hpp"
 #include "sys_elements.hpp"
 #include "scroll_view.hpp"
 #include "commons.hpp"
 
 #include <ftxui/dom/node.hpp>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 using namespace std::chrono_literals;
 using namespace ftxui;
@@ -38,6 +44,17 @@ int main()
     double fps = 0.0, target_fps = 6.0;
     monitor monitors;
     auto screen = App::Fullscreen();
+
+#if defined(_WIN32)
+    constexpr bool terminal_shutdown_handshake = false;
+#else
+    const bool terminal_shutdown_handshake = isatty(STDOUT_FILENO);
+#endif
+    detail::terminal_exit terminal_exit(terminal_shutdown_handshake, std::cout);
+    const auto request_exit = [&]
+    {   if (terminal_exit.begin(std::chrono::steady_clock::now()))
+            screen.Exit();
+    };
 
     scroll_state cpu_scroll;
     scroll_state gpu_scroll;
@@ -380,7 +397,7 @@ int main()
     auto tab_content = tab_container;
     auto exit_button = Button
     (   "x"
-    ,   [&] { screen.Exit(); }
+    ,   request_exit
     ,   ButtonOption::Ascii()
     );
     auto tab_bar = Container::Horizontal({tab_selection, exit_button});
@@ -453,7 +470,12 @@ int main()
     auto scrollable = CatchEvent
     (   main_renderer
     ,   [&](Event e)
-        {   if (e == Event::Character('t'))
+        {   if (terminal_exit.waiting())
+            {   if (terminal_exit.acknowledge(e))
+                    screen.Exit();
+                return true;
+            }
+            if (e == Event::Character('t'))
             {   if (tab_index == prc_tab_index && (editing_filter || show_process_dialog))
                     return false;
                 detail::next_theme();
@@ -519,7 +541,7 @@ int main()
             else if (e == Event::End)
                 scroll.offset = std::numeric_limits<int>::max() / 2;
             else if (e == Event::Escape || e == Event::Character('q'))
-            {   screen.Exit();
+            {   request_exit();
                 return true;
             }
             else
@@ -532,38 +554,52 @@ int main()
 // Main loop
 // -----------------------------------------------------------------------------
 
-    Loop loop(&screen, scrollable);
-    auto fps_window_start = std::chrono::steady_clock::now();
-    int frames_since_update = 0;
-    int wait_time_ms = 1000 / target_fps;
-    while (!loop.HasQuitted())
-    {   // Update the state of the application.
-        monitors.tick();
+    {   Loop loop(&screen, scrollable);
+        auto fps_window_start = std::chrono::steady_clock::now();
+        int frames_since_update = 0;
+        int wait_time_ms = 1000 / target_fps;
+        while (!loop.HasQuitted())
+        {   // Update the state of the application.
+            if (!terminal_exit.waiting())
+                monitors.tick();
 
-        // Request a new frame to be drawn.
-        screen.RequestAnimationFrame();
+            // Request a new frame to be drawn.
+            screen.RequestAnimationFrame();
 
-        // Execute events, and draw the next frame.
-        loop.RunOnce();
+            // Execute events, and draw the next frame.
+            loop.RunOnce();
 
-        ++frames_since_update;
-        const auto now = std::chrono::steady_clock::now();
-        const auto elapsed = now - fps_window_start;
-        if (elapsed >= 1s)
-        {   fps = frames_since_update / std::chrono::duration<double>(elapsed).count();
-            frames_since_update = 0;
-            fps_window_start = now;
-            // Adjust wait_time_ms based on the actual FPS to maintain the target FPS.
-            if (fps < target_fps)
-                wait_time_ms--;
-            else if (fps > target_fps)
-                wait_time_ms++;
-            wait_time_ms = std::clamp<int>(wait_time_ms, 1, 1000);
+            if (terminal_exit.expire(std::chrono::steady_clock::now()))
+                screen.Exit();
+            if (terminal_exit.waiting())
+            {   std::this_thread::sleep_for(1ms);
+                continue;
+            }
+
+            ++frames_since_update;
+            const auto now = std::chrono::steady_clock::now();
+            const auto elapsed = now - fps_window_start;
+            if (elapsed >= 1s)
+            {   fps = frames_since_update / std::chrono::duration<double>(elapsed).count();
+                frames_since_update = 0;
+                fps_window_start = now;
+                // Adjust wait_time_ms based on the actual FPS to maintain the target FPS.
+                if (fps < target_fps)
+                    wait_time_ms--;
+                else if (fps > target_fps)
+                    wait_time_ms++;
+                wait_time_ms = std::clamp<int>(wait_time_ms, 1, 1000);
+            }
+
+            // Sleep for a short duration to control the frame rate.
+            std::this_thread::sleep_for(std::chrono::milliseconds(wait_time_ms));
         }
-
-        // Sleep for a short duration to control the frame rate.
-        std::this_thread::sleep_for(std::chrono::milliseconds(wait_time_ms));
     }
+
+    if (terminal_exit.failure() == detail::terminal_exit::error::timeout)
+        std::cerr << "Warning: terminal did not acknowledge mouse shutdown; input may remain queued.\n";
+    else if (terminal_exit.failure() == detail::terminal_exit::error::write)
+        std::cerr << "Warning: could not request terminal mouse shutdown; input may remain queued.\n";
 
     return 0;
 }

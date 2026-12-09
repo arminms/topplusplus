@@ -53,6 +53,8 @@ add_unit_tests("prc_elements" test_prc_elements.cpp)
 target_link_libraries(test_prc_elements PRIVATE ftxui::ftxui)
 add_unit_tests("theme" test_theme.cpp)
 target_link_libraries(test_theme PRIVATE ftxui::ftxui)
+add_unit_tests("terminal_exit" test_terminal_exit.cpp)
+target_link_libraries(test_terminal_exit PRIVATE ftxui::ftxui)
 
 ## finally adding unit tests
 #
@@ -63,3 +65,4 @@ catch_discover_tests(test_sys_elements)
 catch_discover_tests(test_sysproc)
 catch_discover_tests(test_prc_elements)
 catch_discover_tests(test_theme)
+catch_discover_tests(test_terminal_exit)
