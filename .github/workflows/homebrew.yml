@@ -1,0 +1,49 @@
+name: Update Homebrew Tap
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  update-tap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Extract version and download release assets
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="${TAG#v}"
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+          curl -sSL "https://github.com{TAG}/top++-macos-universal.tar.gz" -o macos.tar.gz
+          curl -sSL "https://github.com{TAG}/top++-linux-x86_64.tar.gz" -o linux.tar.gz
+
+          echo "MACOS_SHA=$(sha256sum macos.tar.gz | awk '{print $1}')" >> $GITHUB_ENV
+          echo "LINUX_SHA=$(sha256sum linux.tar.gz | awk '{print $1}')" >> $GITHUB_ENV
+
+      - name: Checkout homebrew-tap
+        uses: actions/checkout@v4
+        with:
+          repository: arminms/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+      - name: Update Formula/topplusplus.rb
+        run: |
+          FORMULA="Formula/topplusplus.rb"
+
+          # Update version string
+          sed -i "s/version \".*\"/version \"${VERSION}\"/" "$FORMULA"
+
+          # Update macOS SHA-256 (replaces the sha256 line right after the macos URL)
+          sed -i "/top++-macos-universal.tar.gz/{n;s/sha256 \".*\"/sha256 \"${MACOS_SHA}\"/;}" "$FORMULA"
+
+          # Update Linux SHA-256 (replaces the sha256 line right after the linux URL)
+          sed -i "/top++-linux-x86_64.tar.gz/{n;s/sha256 \".*\"/sha256 \"${LINUX_SHA}\"/;}" "$FORMULA"
+
+      - name: Commit and push changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git add Formula/topplusplus.rb
+          git commit -m "Update topplusplus to ${VERSION}"
+          git push
