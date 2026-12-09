@@ -720,3 +720,5 @@ inline ftxui::Element prc_content
 }
 
 } // namespace detail
+
+#include "detail/prc_tab.hpp"

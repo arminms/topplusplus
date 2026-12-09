@@ -25,6 +25,81 @@ std::string render(ftxui::Element element, int width, int height = 10)
 
 }
 
+TEST_CASE("Process tab controls remain usable after construction")
+{   using namespace ftxui;
+    monitor monitors;
+    auto app = App::Fullscreen();
+    scroll_state scroll;
+    detail::prc_tab_state state;
+    auto tab = detail::prc_tab_content(app, monitors, scroll, state);
+
+    auto screen = Screen::Create(Dimension::Fixed(100), Dimension::Fixed(30));
+    Render(screen, tab->Render());
+    REQUIRE(state.prc_table);
+
+    state.per_core_button->TakeFocus();
+    REQUIRE(tab->OnEvent(Event::Return));
+    REQUIRE(state.prc_sort.per_core);
+    REQUIRE_FALSE(state.prc_table);
+
+    state.tree_button->TakeFocus();
+    REQUIRE(tab->OnEvent(Event::Return));
+    REQUIRE(state.prc_sort.tree);
+
+    state.prc_sort.filter = "original";
+    scroll.offset = 5;
+    state.filter_button->TakeFocus();
+    REQUIRE(tab->OnEvent(Event::Return));
+    REQUIRE(state.captures_input());
+    REQUIRE(tab->OnEvent(Event::Character('x')));
+    REQUIRE(state.prc_sort.filter != "original");
+    REQUIRE(scroll.offset == 0);
+    REQUIRE(tab->OnEvent(Event::Escape));
+    REQUIRE(state.prc_sort.filter == "original");
+    REQUIRE_FALSE(state.captures_input());
+
+    if (!monitors().processes.empty())
+    {   const auto& process = monitors().processes.front();
+        state.prc_sort.selected_pid = process.pid;
+        state.kill_button->TakeFocus();
+        REQUIRE(tab->OnEvent(Event::Return));
+        REQUIRE(state.captures_input());
+        REQUIRE_FALSE(state.process_error);
+        REQUIRE(state.target_pid == process.pid);
+        REQUIRE(state.target_start == process.start_time_raw);
+        REQUIRE(state.target_action == detail::process_action::kill);
+        REQUIRE(tab->OnEvent(Event::Return));
+        REQUIRE_FALSE(state.captures_input());
+    }
+
+    state.prc_sort.selected_pid.reset();
+    state.terminate_button->TakeFocus();
+    REQUIRE(tab->OnEvent(Event::Return));
+    REQUIRE(state.captures_input());
+    REQUIRE(state.process_error);
+    REQUIRE(state.process_message == "No process is selected.");
+    REQUIRE(tab->OnEvent(Event::Return));
+    REQUIRE_FALSE(state.captures_input());
+
+    if (!monitors().processes.empty())
+    {   state.prc_sort.filter.clear();
+        state.prc_sort.tree = false;
+        state.prc_table = detail::prc_content
+            (monitors().processes, 100, 0, &state.prc_sort);
+        auto table_screen = Screen::Create(Dimension::Fixed(100), Dimension::Fixed(5));
+        Render(table_screen, state.prc_table | scroll_view(scroll, true, detail::prc_header_lines));
+        Mouse mouse;
+        mouse.button = Mouse::Left;
+        mouse.motion = Mouse::Pressed;
+        mouse.x = scroll.view.x_min + 1;
+        mouse.y = scroll.view.y_min + 1;
+        REQUIRE(detail::prc_tab_click(Event::Mouse("", mouse), scroll, monitors, state));
+        REQUIRE(state.prc_sort.selected_pid == monitors().processes.front().pid);
+        REQUIRE(monitors.selected_process_pid() == state.prc_sort.selected_pid);
+        REQUIRE_FALSE(state.prc_table);
+    }
+}
+
 TEST_CASE("Process plot shows PID and usage on one line")
 {   circular_buffer_64<std::optional<double>> cpu_history;
     circular_buffer_64<std::optional<double>> ram_history;
