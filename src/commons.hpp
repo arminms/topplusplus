@@ -65,8 +65,10 @@ inline std::string join(auto&& range, std::string_view separator = ",")
 
 // Canvas nodes overwrite whole cells, so bgcolor() cannot be used on them;
 // the background has to be set on every cell before anything is drawn.
-inline void paint_background(ftxui::Canvas& c)
-{   const auto background = active_theme().plot_background;
+inline void paint_background
+(   ftxui::Canvas& c, ftxui::Color background = active_theme().plot_background
+)
+{
     for (int y = 0; y < c.height(); y += 4)
         for (int x = 0; x < c.width(); x += 2)
             c.Style
