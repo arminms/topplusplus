@@ -3,6 +3,7 @@
 //
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <ctime>
 #include <limits>
 #include <format>
@@ -23,8 +24,10 @@
 #include "scroll_view.hpp"
 #include "commons.hpp"
 
-#if !defined(_WIN32)
-#include <unistd.h>
+#if defined(_WIN32)
+#   include <io.h>
+#else
+#   include <unistd.h>
 #endif
 
 using namespace std::chrono_literals;
@@ -46,7 +49,8 @@ int main()
     auto screen = App::Fullscreen();
 
 #if defined(_WIN32)
-    constexpr bool terminal_shutdown_handshake = false;
+    const bool terminal_shutdown_handshake =
+        _isatty(_fileno(stdin)) && _isatty(_fileno(stdout));
 #else
     const bool terminal_shutdown_handshake = isatty(STDOUT_FILENO);
 #endif
