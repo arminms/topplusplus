@@ -24,10 +24,11 @@ Multiplatform system information and monitoring tool in `C++23`. Under the hood,
 Run one of the following commands depending on your platform. You can use the same commands to update to the latest version if you've already installed it. Once done, you can run it by entering `top++`.
 
 ### Linux/WSL
-On Linux, you can install it in a local folder in your path by running the following command:
+On x86_64 Linux, you can install it in a local folder in your path by running the following command:
 ```sh
 curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/top++-linux-x86_64.tar.gz | tar -xz -C ~/.local
 ```
+For aarch64 Linux, replace `x86_64` in the URL with `aarch64`.
 
 ### macOS
 On macOS, there is no local folder in the path by default. So, the following command requires superuser unless you install it in a local folder in your path by changing the `/usr/local` at the end:

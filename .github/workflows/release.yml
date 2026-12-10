@@ -16,15 +16,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
         include:
           - os: ubuntu-latest
+            build_type: Release
             asset_name: top++-linux-x86_64.tar.gz
+          - os: ubuntu-24.04-arm
+            build_type: Release
+            asset_name: top++-linux-aarch64.tar.gz
           - os: macos-latest
+            build_type: Release
             asset_name: top++-macos-universal.tar.gz
           - os: windows-latest
+            build_type: Release
             asset_name: top++-windows-x86_64.tar.gz
-        build_type: [Release]
 
     steps:
       - uses: actions/checkout@v7
@@ -33,28 +37,28 @@ jobs:
         run: |
           docker run --rm --entrypoint /bin/bash \
           -v "${{ github.workspace }}:/workspace" \
-          asobhani/ubuntu18-gcc15 -c \
+          ghcr.io/arminms/gcc15-glibc2_27-docker -c \
           'cmake -B /workspace/build \
           -DCMAKE_BUILD_TYPE=Release \
           -DTOPPP_ENABLE_STATIC=ON \
           -DCMAKE_EXE_LINKER_FLAGS_RELEASE="-s" \
           && cmake --build /workspace/build --config Release \
           && cpack --config /workspace/build/CPackConfig.cmake -C Release -G TGZ'
-        if: matrix.os == 'ubuntu-latest'
+        if: runner.os == 'Linux'
 
       - name: Config and Build (macOS/Windows)
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DTOPPP_ENABLE_STATIC=ON -DCMAKE_EXE_LINKER_FLAGS_RELEASE="-s"
           cmake --build build --config ${{ matrix.build_type }}
           cpack --config build/CPackConfig.cmake -C Release -G TGZ
-        if: matrix.os != 'ubuntu-latest'
+        if: runner.os != 'Linux'
 
       - name: Stash build artifact
         uses: actions/upload-artifact@v7
         with:
           path: ${{ matrix.asset_name }}
           archive: false
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 1
 
   publish:

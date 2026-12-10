@@ -13,16 +13,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Extract version and download release assets
+        env:
+          VERSION: ${{ inputs.tag }}
         run: |
-          VERSION=${{ inputs.tag }}
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          case "$VERSION" in
+            ''|*[!a-zA-Z0-9._-]*) echo "::error::Invalid release tag"; exit 1 ;;
+          esac
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
+          curl -fsSL "https://github.com/arminms/topplusplus/releases/download/${VERSION}/top++-macos-universal.tar.gz" -o macos.tar.gz
+          curl -fsSL "https://github.com/arminms/topplusplus/releases/download/${VERSION}/top++-linux-x86_64.tar.gz" -o linux-x86_64.tar.gz
+          curl -fsSL "https://github.com/arminms/topplusplus/releases/download/${VERSION}/top++-linux-aarch64.tar.gz" -o linux-aarch64.tar.gz
 
-          curl -sSL "https://github.com/arminms/topplusplus/releases/download/${VERSION}/top++-macos-universal.tar.gz" -o macos.tar.gz
-          curl -sSL "https://github.com/arminms/topplusplus/releases/download/${VERSION}/top++-linux-x86_64.tar.gz" -o linux.tar.gz
-
-          echo "MACOS_SHA=$(sha256sum macos.tar.gz | awk '{print $1}')" >> $GITHUB_ENV
-          echo "LINUX_SHA=$(sha256sum linux.tar.gz | awk '{print $1}')" >> $GITHUB_ENV
+          echo "MACOS_SHA=$(sha256sum macos.tar.gz | awk '{print $1}')" >> "$GITHUB_ENV"
+          echo "LINUX_X86_64_SHA=$(sha256sum linux-x86_64.tar.gz | awk '{print $1}')" >> "$GITHUB_ENV"
+          echo "LINUX_AARCH64_SHA=$(sha256sum linux-aarch64.tar.gz | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - name: Checkout homebrew-tap
         uses: actions/checkout@v7
@@ -32,16 +37,49 @@ jobs:
 
       - name: Update Formula/topplusplus.rb
         run: |
-          FORMULA="Formula/topplusplus.rb"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
 
-          # Update version string
-          sed -i "s/version \".*\"/version \"${VERSION}\"/" "$FORMULA"
+          formula = Path("Formula/topplusplus.rb")
+          text = formula.read_text()
+          version = os.environ["VERSION"]
+          base = f"https://github.com/arminms/topplusplus/releases/download/{version}"
 
-          # Update macOS SHA-256 (replaces the sha256 line right after the macos URL)
-          sed -i "/top++-macos-universal.tar.gz/{n;s/sha256 \".*\"/sha256 \"${MACOS_SHA}\"/;}" "$FORMULA"
+          def update_asset(text, old_asset, new_asset, sha):
+              pattern = rf'url "https://github\.com/arminms/topplusplus/releases/download/[^/]+/{re.escape(old_asset)}"\n(\s*)sha256 "[^"]+"'
+              replacement = lambda m: f'url "{base}/{new_asset}"\n{m[1]}sha256 "{sha}"'
+              text, count = re.subn(pattern, replacement, text)
+              if not count:
+                  raise ValueError(f"Missing URL or checksum for {old_asset}")
+              return text
 
-          # Update Linux SHA-256 (replaces the sha256 line right after the linux URL)
-          sed -i "/top++-linux-x86_64.tar.gz/{n;s/sha256 \".*\"/sha256 \"${LINUX_SHA}\"/;}" "$FORMULA"
+          text = re.sub(r'(^\s*version ")[^"]+(")', lambda m: m[1] + version + m[2], text, flags=re.MULTILINE)
+          text = update_asset(text, "top++-macos-universal.tar.gz", "top++-macos-universal.tar.gz", os.environ["MACOS_SHA"])
+
+          linux = re.search(r'(?ms)^  on_linux do\n.*?^  end$', text)
+          if not linux:
+              raise ValueError("Missing Linux formula block")
+          block = linux.group()
+          for arch, asset, sha in (
+              ("arm", "top++-linux-aarch64.tar.gz", os.environ["LINUX_AARCH64_SHA"]),
+              ("intel", "top++-linux-x86_64.tar.gz", os.environ["LINUX_X86_64_SHA"]),
+          ):
+              match = re.search(rf'(?ms)^    on_{arch} do\n.*?^    end$', block)
+              if not match:
+                  raise ValueError(f"Missing Linux {arch} formula block")
+              stanza = match.group()
+              old_asset = "top++-linux-x86_64.tar.gz" if arch == "arm" and asset not in stanza else asset
+              stanza = update_asset(stanza, old_asset, asset, sha)
+              if arch == "arm":
+                  stanza = re.sub(r'(?m)^      disable! date: "[^"]+", because: "does not provide ARM Linux binaries"\n', "", stanza)
+                  if "disable!" in stanza:
+                      raise ValueError("Linux ARM formula remains disabled")
+              block = block[:match.start()] + stanza + block[match.end():]
+          text = text[:linux.start()] + block + text[linux.end():]
+          formula.write_text(text)
+          PY
 
       - name: Commit and push changes
         run: |
