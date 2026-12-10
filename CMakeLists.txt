@@ -157,6 +157,8 @@ if(TOPPP_ENABLE_STATIC AND NOT MSVC)
     if(TOPPP_HAS_STATIC_LIBSTDCXX)
       target_link_options(top++ PRIVATE -static-libstdc++)
     endif()
+    # static libstdc++ references pthread weakly, so pthread must be linked explicitly
+    target_link_options(top++ PRIVATE -pthread)
   endif()
 endif()
 
