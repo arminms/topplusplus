@@ -64,7 +64,7 @@ inline ftxui::Element nfo_logo()
 
     return canvas
     (   width, height
-    ,   [lit = std::move(lit), start](Canvas& c)
+    ,   [lit = std::move(lit)](Canvas& c)
         {   paint_background(c, active_theme().background);
             const double shift = speed
             *   std::chrono::duration<double>
