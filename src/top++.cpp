@@ -3,6 +3,7 @@
 //
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <ctime>
 #include <limits>
 #include <format>
@@ -19,11 +20,14 @@
 #include "ram_elements.hpp"
 #include "prc_elements.hpp"
 #include "sys_elements.hpp"
+#include "nfo_elements.hpp"
 #include "scroll_view.hpp"
 #include "commons.hpp"
 
-#if !defined(_WIN32)
-#include <unistd.h>
+#if defined(_WIN32)
+#   include <io.h>
+#else
+#   include <unistd.h>
 #endif
 
 using namespace std::chrono_literals;
@@ -41,10 +45,12 @@ int main()
     const auto networks = hwinfo::network_interfaces();
     double fps = 0.0, target_fps = 6.0;
     monitor monitors;
+    monitors.sample_in_background();
     auto screen = App::Fullscreen();
 
 #if defined(_WIN32)
-    constexpr bool terminal_shutdown_handshake = false;
+    const bool terminal_shutdown_handshake =
+        _isatty(_fileno(stdin)) && _isatty(_fileno(stdout));
 #else
     const bool terminal_shutdown_handshake = isatty(STDOUT_FILENO);
 #endif
@@ -130,6 +136,12 @@ int main()
     );
 
 // -----------------------------------------------------------------------------
+// NFO tab
+// -----------------------------------------------------------------------------
+
+    auto nfo_tab = Renderer([] { return detail::nfo_content(); });
+
+// -----------------------------------------------------------------------------
 // PRC tab
 // -----------------------------------------------------------------------------
 
@@ -146,6 +158,7 @@ int main()
     const bool has_gpu_tab = !(gpus && gpus->empty());
     const int ram_tab_index = has_gpu_tab ? 3 : 2;
     const int sys_tab_index = has_gpu_tab ? 4 : 3;
+    const int nfo_tab_index = sys_tab_index + 1;
     int tab_index = prc_tab_index;
     std::vector<std::string> tab_entries =
     {   "  TOP  "
@@ -153,6 +166,7 @@ int main()
     ,   "  GPU  "
     ,   "  RAM  "
     ,   "  SYS  "
+    ,   "  NFO  "
     };
     // The underline colors are fixed on construction, so the menu has to be
     // rebuilt to follow a theme change.
@@ -169,6 +183,7 @@ int main()
             gpu_tab,
             ram_tab,
             sys_tab,
+            nfo_tab,
         }
     ,   &tab_index
     );
@@ -276,6 +291,8 @@ int main()
                    (   e, system, tab_selection, system_state, sys_scroll
                    ))
                 return true;
+            if (tab_index == nfo_tab_index)
+                return false;
             auto& scroll = tab_index == sys_tab_index
             ?   sys_scroll
             :   tab_index == cpu_tab_index

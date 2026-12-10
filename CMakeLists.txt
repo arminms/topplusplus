@@ -22,7 +22,7 @@ endif()
 #
 project(
   top++
-  VERSION 0.16.0
+  VERSION 0.17.0
   LANGUAGES CXX
   DESCRIPTION "Multiplatform system information and monitoring tool"
   HOMEPAGE_URL "https://github.com/arminms/topplusplus"
@@ -121,6 +121,7 @@ endif()
 
 add_executable(top++ src/top++.cpp)
 target_link_libraries(top++ PRIVATE ftxui::ftxui lfreist-hwinfo::hwinfo ${TOPPP_SYSTEM_LIBRARIES})
+target_compile_definitions(top++ PRIVATE TOPPP_VERSION="${PROJECT_VERSION}" TOPPP_HOMEPAGE_URL="${PROJECT_HOMEPAGE_URL}")
 target_compile_features(top++ INTERFACE cxx_std_23)
 set_target_properties(top++ PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
