@@ -123,11 +123,11 @@ inline ftxui::Element nfo_content()
     lines.push_back(text(""));
     lines.push_back
     (   text(std::string("Version ") + TOPPP_VERSION)
-        | bold | color(theme.text) | center
+    |   ftxui::bold | color(theme.text) | center
     );
     lines.push_back
     (   text("Copyright (c) 2026 Armin Sobhani")
-        | color(theme.text) | center
+    |   ftxui::color(theme.text) | center
     );
     lines.push_back(text(""));
     lines.push_back
