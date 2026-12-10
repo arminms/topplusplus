@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -68,16 +69,32 @@ struct monitor
     {   return std::chrono::duration<double>(interval_).count();
     }
 
+    // Sampling can take hundreds of milliseconds, which freezes animations
+    // when done on the UI thread; with this on, tick() samples on a worker
+    // thread and publishes the result from a later call.
+    void sample_in_background(bool enable = true)
+    {   background_sampling_ = enable;
+    }
+
     void tick(clock::time_point now = clock::now())
-    {   const auto intervals = (now - last_interval_) / interval_;
+    {   if (pending_.valid())
+        {   if (pending_.wait_for(std::chrono::seconds(0))
+                != std::future_status::ready)
+                return;
+            publish(pending_.get());
+        }
+        const auto intervals = (now - last_interval_) / interval_;
         if (intervals >= 1)
         {   // Keep the cadence anchored instead of accumulating frame delays.
             last_interval_ += intervals * interval_;
             if (intervals > 1)
                 clear_history();
-            last_snapshot_ = take_snapshot();
-            record_history();
-            ++snapshot_generation_;
+            if (background_sampling_)
+                pending_ = std::async
+                (   std::launch::async, [this] { return take_snapshot(); }
+                );
+            else
+                publish(take_snapshot());
         }
     }
 
@@ -260,6 +277,12 @@ struct monitor
     }
 
 private:
+    void publish(snapshot&& current)
+    {   last_snapshot_ = std::move(current);
+        record_history();
+        ++snapshot_generation_;
+    }
+
     void clear_history()
     {   cpu_history_.clear();
         cpu_total_history_ = {};
@@ -404,6 +427,8 @@ private:
     std::vector<hwinfo::GpuType> gpu_types_;
     std::vector<sysproc::gpu_identity> gpu_identities_;
     snapshot last_snapshot_;
+    bool background_sampling_ = false;
+    std::future<snapshot> pending_;
     std::vector<circular_buffer_64<double>> cpu_history_;
     circular_buffer_64<std::optional<double>> cpu_total_history_;
     std::vector<circular_buffer_64<hwinfo::result<hwinfo::GpuStatus>>> gpu_history_;
