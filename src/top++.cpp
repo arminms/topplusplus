@@ -42,6 +42,7 @@ int main()
     const auto networks = hwinfo::network_interfaces();
     double fps = 0.0, target_fps = 6.0;
     monitor monitors;
+    monitors.sample_in_background();
     auto screen = App::Fullscreen();
 
 #if defined(_WIN32)

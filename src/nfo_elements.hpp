@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -47,30 +48,44 @@ inline ftxui::Element nfo_logo()
     constexpr int width = span_px + shear_px + 1;
     constexpr int height = depth_px + peak_px + 1;
 
-    std::vector<double> surface(cols * rows, 0.0);
-    for (int row = 0; row < rows; ++row)
-        for (int col = 0; col < cols; ++col)
-        {   // mesh position in bitmap cells; bitmap row 0 is the back
-            const double u = double(col) * (bitmap_cols - 1) / (cols - 1);
-            const double v = double(rows - 1 - row) * (bitmap_rows - 1) / (rows - 1);
-            double z = 0.0;
-            for (int g = 0; g < 5; ++g)
-                for (int r = 0; r < 7; ++r)
-                    for (int i = 0; i < 5; ++i)
-                        if (glyphs[g][r][i] == '#')
-                        {   const double du = u - (1 + g * 6 + i);
-                            const double dv = v - (1 + r);
-                            z += std::exp
-                            (   -0.5 * (du * du + dv * dv) / (sigma * sigma)
-                            );
-                        }
-            surface[row * cols + col] = std::min(z, 1.0);
-        }
+    // The text repeats every `period` cells, so it leaves on the left while
+    // the next copy enters from the right.
+    constexpr double period = bitmap_cols + 14;
+    constexpr double speed = 3.0;  // cells per second
+    struct cell_pos { double u, v; };
+    std::vector<cell_pos> lit;
+    for (int g = 0; g < 5; ++g)
+        for (int r = 0; r < 7; ++r)
+            for (int i = 0; i < 5; ++i)
+                if (glyphs[g][r][i] == '#')
+                    lit.push_back({double(1 + g * 6 + i), double(1 + r)});
+    // nfo_logo() is rebuilt on every render, so the clock has to be static
+    static const auto start = std::chrono::steady_clock::now();
 
     return canvas
     (   width, height
-    ,   [surface = std::move(surface)](Canvas& c)
+    ,   [lit = std::move(lit), start](Canvas& c)
         {   paint_background(c, active_theme().background);
+            const double shift = speed
+            *   std::chrono::duration<double>
+                (std::chrono::steady_clock::now() - start).count();
+            std::vector<double> surface(cols * rows, 0.0);
+            for (int row = 0; row < rows; ++row)
+                for (int col = 0; col < cols; ++col)
+                {   // mesh position in bitmap cells; bitmap row 0 is the back
+                    const double u = double(col) * (bitmap_cols - 1) / (cols - 1);
+                    const double v = double(rows - 1 - row) * (bitmap_rows - 1) / (rows - 1);
+                    double z = 0.0;
+                    for (const auto& p : lit)
+                    {   double du = u - (p.u - shift);
+                        du -= period * std::round(du / period);
+                        const double dv = v - p.v;
+                        z += std::exp
+                        (   -0.5 * (du * du + dv * dv) / (sigma * sigma)
+                        );
+                    }
+                    surface[row * cols + col] = std::min(z, 1.0);
+                }
             const auto project = [](int col, int row, double z)
             {   return std::pair
                 {   col * column_px + shear_px * row / (rows - 1)
