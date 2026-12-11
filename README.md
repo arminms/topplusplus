@@ -1,5 +1,6 @@
 # ![top++](doc/images/logo.svg)
 
+[![GitHub Release](https://img.shields.io/github/v/release/arminms/topplusplus?logo=github&logoColor=lightgray)](https://github.com/arminms/topplusplus/releases)
 [![Build and Test (Linux/macOS/Windows)](https://github.com/arminms/topplusplus/actions/workflows/cmke-multiplatform.yml/badge.svg)](https://github.com/arminms/topplusplus/actions/workflows/cmke-multiplatform.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
