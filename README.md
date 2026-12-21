@@ -3,6 +3,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/arminms/topplusplus?logo=github&logoColor=lightgray)](https://github.com/arminms/topplusplus/releases)
 [![GitHub License](https://img.shields.io/github/license/arminms/topplusplus?logo=github&logoColor=lightgrey&color=green)](https://github.com/arminms/topplusplus/blob/main/LICENSE)
 [![Build and Test (Linux/macOS/Windows)](https://github.com/arminms/topplusplus/actions/workflows/cmke-multiplatform.yml/badge.svg)](https://github.com/arminms/topplusplus/actions/workflows/cmke-multiplatform.yml)
+[![view documentation](https://img.shields.io/badge/view-documentation-yellow?style=flat&logo=github&logoColor=lightgray)](https://armin.sobhani.me/topplusplus/)
 [![GitHub issues](https://img.shields.io/github/issues/arminms/topplusplus?logo=github&logoColor=lightgray&color=orange)](https://github.com/arminms/topplusplus/issues)
 
 ## Index
