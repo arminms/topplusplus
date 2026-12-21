@@ -23,6 +23,7 @@ project:
   toc:
     - file: index.md
     - file: installation.md
+    - file: themes.md
 
 site:
   template: book-theme
