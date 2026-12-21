@@ -1,10 +1,13 @@
-[![Build and Test (Linux/macOS/Windows)](https://github.com/arminms/topplusplus/actions/workflows/cmke-multiplatform.yml/badge.svg)](https://github.com/arminms/topplusplus/actions/workflows/cmke-multiplatform.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-# top++
-Multiplatform system information and monitoring tool in `C++23`. Under the hood,
-`top++` rely on two other awsome C++ libraries: [FTXUI](https://github.com/ArthurSonzogni/FTXUI) for the terminal user interface, and [lfreist-hwinfo](https://github.com/lfreist/hwinfo) for hardware detection.
+# ![top++](doc/images/logo.svg)
 
-## Table of contents
+[![GitHub Release](https://img.shields.io/github/v/release/arminms/topplusplus?logo=github&logoColor=lightgray)](https://github.com/arminms/topplusplus/releases)
+[![GitHub License](https://img.shields.io/github/license/arminms/topplusplus?logo=github&logoColor=lightgrey&color=green)](https://github.com/arminms/topplusplus/blob/main/LICENSE)
+[![Build and Test (Linux/macOS/Windows)](https://github.com/arminms/topplusplus/actions/workflows/cmke-multiplatform.yml/badge.svg)](https://github.com/arminms/topplusplus/actions/workflows/cmke-multiplatform.yml)
+[![view documentation](https://img.shields.io/badge/view-documentation-yellow?style=flat&logo=github&logoColor=lightgray)](https://armin.sobhani.me/topplusplus/)
+[![GitHub issues](https://img.shields.io/github/issues/arminms/topplusplus?logo=github&logoColor=lightgray&color=orange)](https://github.com/arminms/topplusplus/issues)
+
+## Index
+- [Description](#description)
 - [Features](#features)
 - [Installation](#installation)
   - [Linux/WSL](#linuxwsl)
@@ -12,6 +15,12 @@ Multiplatform system information and monitoring tool in `C++23`. Under the hood,
   - [Windows](#windows)
   - [Homebrew (macOS, Linux and WSL)](#homebrew-macos-linux-and-wsl)
 - [Building from source](#building-from-source)
+  - [Requirements](#requirements)
+
+## Description
+
+Multiplatform system information and monitoring tool in `C++23`. Under the hood,
+`top++` relies on two other awsome C++ libraries: [FTXUI](https://github.com/ArthurSonzogni/FTXUI) for the terminal user interface, and [lfreist-hwinfo](https://github.com/lfreist/hwinfo) for hardware detection.
 
 ## Features
 * Multiplatform (Linux/macOS/Windows)
@@ -28,7 +37,7 @@ On x86_64 Linux, you can install it in a local folder in your path by running th
 ```sh
 curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/top++-linux-x86_64.tar.gz | tar -xz -C ~/.local
 ```
-For aarch64 Linux, replace `x86_64` in the URL with `aarch64`.
+For ARM Linux, replace `x86_64` in the above URL with `aarch64` or use [Homebrew](https://brew.sh/) as described [below](#homebrew-macos-linux-and-wsl).
 
 ### macOS
 On macOS, there is no local folder in the path by default. So, the following command requires superuser unless you install it in a local folder in your path by changing the `/usr/local` at the end:
@@ -45,7 +54,7 @@ curl -sSL https://github.com/arminms/topplusplus/releases/latest/download/top++-
 ```
 
 ### Homebrew (macOS, Linux and WSL)
-If you have already installed [Homebrew](https://brew.sh/), the recommended way to install the macOS version is the following commnad:
+If you already have installed [Homebrew](https://brew.sh/), the recommended way to install `top++` is the following commnad:
 ```
 brew install arminms/tap/topplusplus
 ```

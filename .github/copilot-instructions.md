@@ -27,3 +27,7 @@
 - Keep CPU presentation in the `socket_content` family and scrolling behavior in `scroll_view`; avoid reproducing either in `src/top++.cpp`.
 - Put implementation details that may change in the `detail` namespace and `src/detail/`, keeping presentation entry points in their corresponding headers.
 - Follow the C++23 and formatting patterns in the file being changed. Unit tests use Catch2 `TEST_CASE`/`REQUIRE` macros and are registered with `catch_discover_tests`.
+
+## Documentation
+
+- Use MyST Markdown for documentation. The `doc/myst.yml` file configures the site, and `doc/index.md` is the landing page. Add new pages to the `toc` section of `doc/myst.yml`. The `doc/images/` folder holds images referenced in the docs.
