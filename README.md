@@ -23,11 +23,12 @@ Multiplatform system information and monitoring tool in `C++23`. Under the hood,
 `top++` relies on two other awsome C++ libraries: [FTXUI](https://github.com/ArthurSonzogni/FTXUI) for the terminal user interface, and [lfreist-hwinfo](https://github.com/lfreist/hwinfo) for hardware detection.
 
 ## Features
-* Multiplatform (Linux/macOS/Windows)
-* Out of the box support for GPUs (AMD/Apple/Intel/NVIDIA)
-* Responsive interface
-* Single self-contained executable
-* Easy one line installation command on all platforms
+* 🖥️ Multiplatform (Linux/macOS/Windows)
+* 🕹️ Out of the box support for GPUs (AMD/Apple/Intel/NVIDIA)
+* 📱 Responsive interface
+* 🎨 Theme-aware interface with light/dark autodetection mode in supporting terminals
+* 📦 Single self-contained executable
+* 🛠️ Easy one line installation command on all platforms
 
 ## Installation
 Run one of the following commands depending on your platform. You can use the same commands to update to the latest version if you've already installed it. Once done, you can run it by entering `top++`.

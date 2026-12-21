@@ -39,5 +39,6 @@ A multiplatform system information and monitoring tool in `C++23`. Under the hoo
 - 🖥️ Multiplatform (<wiki:Linux> | <wiki:macOS> | <wiki:Windows>)
 - 🕹️ Out of the box support for GPUs (<wiki:AMD> | [Apple](wiki:Apple_Inc.) | <wiki:Intel> | <wiki:NVIDIA>)
 - 📱 [Responsive](wiki:Responsive_web_design) [terminal](wiki:Terminal_emulator) interface
+- 🎨 Theme-aware interface with light/dark autodetection mode in supporting terminals
 - 📦 Single self-contained executable
 - 🛠️ Easy one line installation command on all platforms
