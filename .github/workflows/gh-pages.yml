@@ -40,11 +40,13 @@ jobs:
       - name: Install MyST
         run: npm install -g mystmd
       - name: Build HTML Assets
-        run: myst build --html
+        run: |
+          cd doc
+          myst build --html
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: './_build/html'
+          path: 'doc/_build/html'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
