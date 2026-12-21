@@ -2,7 +2,7 @@
 version: 1
 project:
   id: 0a5e6438-5286-4d7f-ad1a-90f97024ea17
-  title: top++
+  title: About
   subject: top++ Guide
   description: Multiplatform system information and monitoring tool in C++23
   keywords:
@@ -22,6 +22,7 @@ project:
 
   toc:
     - file: index.md
+    - file: installation.md
 
 site:
   template: book-theme
