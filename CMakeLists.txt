@@ -109,7 +109,8 @@ if(WIN32)
 elseif(APPLE)
   set(TOPPP_SYSTEM_LIBRARIES "-framework IOKit" "-framework CoreFoundation")
 else()
-  set(TOPPP_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS})
+  find_package(Threads REQUIRED)
+  set(TOPPP_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS} Threads::Threads)
 endif()
 
 ## add unit tests
