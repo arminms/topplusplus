@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Armin Sobhani
 #
 find_package(
-  Catch2 3
+  Catch2 3.5.2
   HINTS $ENV{HOME} $ENV{HOME}/.local /usr/local /opt/local /opt
 )
 if(NOT Catch2_FOUND)
