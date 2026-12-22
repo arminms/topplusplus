@@ -11,3 +11,6 @@ background color (or `COLORFGBG`, falling back to Dark). Terminals supporting
 theme-change notifications update automatically; other terminals are detected
 at startup. Choose a theme manually from the dropdown or press `t` to cycle
 through themes.
+
+Load colors use a 1,025-shade gradient for each theme. The terminal's color
+support may reduce the available palette.

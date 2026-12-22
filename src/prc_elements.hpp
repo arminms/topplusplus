@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -470,6 +471,154 @@ inline bool prc_sort_click
     return false;
 }
 
+struct prc_cell
+{   std::string value;
+    int max_width;
+    bool numeric = false;
+    bool bright = false;
+    std::optional<ftxui::Color> foreground;
+};
+
+struct prc_table_row
+{   std::vector<prc_cell> cells;
+    bool selected = false;
+};
+
+class prc_table_node : public ftxui::Node, public virtual_scroll_content
+{
+public:
+    prc_table_node
+    (   std::vector<prc_table_row> rows, std::vector<int> column_widths
+    ,   int min_width, prc_sort_state* sort
+    )
+    :   rows_(std::move(rows)), column_widths_(std::move(column_widths))
+    ,   min_width_(min_width), sort_(sort)
+    ,   columns_(sort ? sort->visible : std::vector<prc_column>{})
+    {}
+
+    void set_scroll_view(ftxui::Box view, int offset, int pinned) override
+    {   view_ = view;
+        offset_ = offset;
+        pinned_ = pinned;
+        has_view_ = true;
+    }
+
+    void ComputeRequirement() override
+    {   for (auto& child : children_)
+            child->ComputeRequirement();
+        requirement_ = {};
+        requirement_.min_x = min_width_;
+        requirement_.min_y = static_cast<int>(rows_.size());
+        requirement_.flex_grow_x = 1;
+        requirement_.flex_shrink_x = 1;
+    }
+
+    void SetBox(ftxui::Box box) override
+    {   Node::SetBox(box);
+        const auto view = has_view_ ? view_ : box;
+        const int offset = has_view_ ? offset_ : 0;
+        const int pinned = has_view_ ? pinned_ : 0;
+        has_view_ = false;
+        const int height = std::max(0, view.y_max - view.y_min + 1);
+        const auto row_count = rows_.size();
+        std::vector<std::size_t> visible;
+        visible.reserve(std::min(row_count, static_cast<std::size_t>(height)));
+        for (int i = 0; i < pinned && i < height
+             && static_cast<std::size_t>(i) < row_count; ++i)
+            visible.push_back(static_cast<std::size_t>(i));
+        const auto first = std::min
+        (   row_count, static_cast<std::size_t>(pinned) + static_cast<std::size_t>(offset)
+        );
+        for (auto i = first; i < row_count && visible.size() < static_cast<std::size_t>(height); ++i)
+            visible.push_back(i);
+
+        if (visible != visible_)
+        {   visible_ = std::move(visible);
+            build_visible_table();
+        }
+        if (!children_.empty())
+        {   auto table_box = view;
+            table_box.y_max = table_box.y_min + static_cast<int>(visible_.size()) - 1;
+            children_[0]->SetBox(table_box);
+        }
+    }
+
+private:
+    void build_visible_table()
+    {   using namespace ftxui;
+        children_.clear();
+        if (visible_.empty())
+            return;
+
+        std::vector<std::vector<Element>> elements;
+        elements.reserve(visible_.size());
+        for (const auto index : visible_)
+        {   const auto& row = rows_[index];
+            std::vector<Element> cells;
+            cells.reserve(row.cells.size());
+            for (std::size_t i = 0; i < row.cells.size(); ++i)
+            {   const auto& cell = row.cells[i];
+                auto element = text(cell.value) | size(WIDTH, LESS_THAN, cell.max_width);
+                if (cell.numeric)
+                    element = std::move(element) | align_right | xflex_grow_factor(0);
+                if (index > 0 && !cell.bright && !row.selected)
+                    element = std::move(element) | dim;
+                if (cell.foreground)
+                    element = std::move(element) | color(*cell.foreground);
+                if (i < column_widths_.size())
+                    element = std::move(element) | size(WIDTH, EQUAL, column_widths_[i]);
+                cells.push_back(std::move(element));
+            }
+            elements.push_back(std::move(cells));
+        }
+
+        auto table = Table(std::move(elements));
+        table.SelectAll().SeparatorVertical(EMPTY);
+        table.SelectAll().DecorateCells
+        (   [](Element cell)
+            {   return hbox({text(" "), std::move(cell) | xflex_grow})
+                | xflex_grow_factor(0);
+            }
+        );
+        table.SelectColumn(-1).DecorateCells(xflex);
+        for (std::size_t i = 0; i < visible_.size(); ++i)
+        {   const auto index = visible_[i];
+            auto row = table.SelectRow(static_cast<int>(i));
+            if (index == 0)
+            {   row.Decorate(ftxui::bold);
+                row.DecorateCells(bgcolor(active_theme().header_row));
+                row.DecorateSeparatorVertical(bgcolor(active_theme().header_row));
+                if (sort_)
+                    for (std::size_t column = 0; column < columns_.size(); ++column)
+                        table.SelectCell(static_cast<int>(column), static_cast<int>(i)).DecorateCells
+                        (   reflect(sort_->headers[static_cast<std::size_t>(columns_[column])])
+                        );
+            }
+            else if (rows_[index].selected)
+            {   row.DecorateCells(bgcolor(active_theme().selected_row));
+                row.DecorateSeparatorVertical(bgcolor(active_theme().selected_row));
+            }
+            else if (index % 2 == 0)
+            {   row.DecorateCells(bgcolor(active_theme().stripe_row));
+                row.DecorateSeparatorVertical(bgcolor(active_theme().stripe_row));
+            }
+        }
+        children_.push_back(table.Render());
+        children_[0]->ComputeRequirement();
+    }
+
+    std::vector<prc_table_row> rows_;
+    std::vector<int> column_widths_;
+    int min_width_;
+    prc_sort_state* sort_;
+    std::vector<prc_column> columns_;
+    ftxui::Box view_;
+    int offset_ = 0;
+    int pinned_ = 0;
+    bool has_view_ = false;
+    std::vector<std::size_t> visible_;
+};
+
 // gpu_memory_bytes is empty when no GPU was detected, which hides the GPU
 // columns; it is zero when GPUs exist but their memory is unknown.
 inline ftxui::Element prc_content
@@ -511,17 +660,18 @@ inline ftxui::Element prc_content
     bool show_gpu = gpu_memory_bytes.has_value();
     int pid_width = 10;
     int cpu_width = 8;
-    std::vector<std::vector<Element>> rows;
+    std::vector<prc_table_row> rows;
     std::vector<std::string> commands;
     std::vector<int> column_widths;
     rows.reserve(processes.size() + 1);
     commands.reserve(processes.size() + 1);
     auto make_row = [&](const process_row* entry)
     {   const auto* process = entry ? entry->process : nullptr;
-        std::vector<Element> row;
+        prc_table_row row;
+        row.selected = process && sort && sort->selected_pid == process->pid;
         const auto cell = [&](prc_column id, std::string value, int max_width,
                               bool numeric = false, bool bright = false)
-        {   const auto column = row.size();
+        {   const auto column = row.cells.size();
             if (!process && sort)
             {   sort->visible.push_back(id);
                 if (sort->column == id)
@@ -533,13 +683,7 @@ inline ftxui::Element prc_content
             column_widths[column] = std::max
             (   column_widths[column], std::min(string_width(value), max_width)
             );
-            auto element = text(std::move(value)) | size(WIDTH, LESS_THAN, max_width);
-            if (numeric)
-                element = std::move(element) | align_right | xflex_grow_factor(0);
-            if (process && !bright
-                && (!sort || sort->selected_pid != process->pid))
-                element = std::move(element) | dim;
-            row.push_back(std::move(element));
+            row.cells.push_back({std::move(value), max_width, numeric, bright});
         };
         auto pid = process ? std::to_string(process->pid) : "PID";
         if (process && static_cast<int>(pid.size()) > pid_width)
@@ -562,8 +706,7 @@ inline ftxui::Element prc_content
         ,   cpu_width, true, true
         );
         if (process)
-            row.back() = std::move(row.back())
-                | color(cpu_load ? load_color(*cpu_load) : Color::Default);
+            row.cells.back().foreground = cpu_load ? load_color(*cpu_load) : Color::Default;
         if (show_details)
         {   cell
             (   prc_column::memory, process
@@ -588,8 +731,7 @@ inline ftxui::Element prc_content
             ,   7, true, gpu_active
             );
             if (gpu_active)
-                row.back() = std::move(row.back())
-                    | color(load_color(process->gpu.percent / 100.0));
+                row.cells.back().foreground = load_color(process->gpu.percent / 100.0);
             const auto vram_load = process
                 ? sysproc::process_vram_load(process->gpu.vram_bytes, *gpu_memory_bytes)
                 : std::nullopt;
@@ -652,71 +794,39 @@ inline ftxui::Element prc_content
     const int command_width = std::max(1, width - fixed_width);
     if (sort)
         sort->tree_marker_offsets.clear();
+    int command_min_width = 0;
     for (std::size_t i = 0; i < rows.size(); ++i)
-    {   Element command;
-        {   if (i > 0 && sort && sort->tree)
-            {   const auto& entry = ordered[i - 1];
-                auto prefix = entry.prefix;
-                const int prefix_limit = std::max
-                (   0, command_width - 3 - std::min(8, string_width(commands[i]))
-                );
-                while (string_width(prefix) > prefix_limit)
-                {   if (string_width(prefix) <= 3)
-                    {   prefix.clear();
-                        break;
-                    }
-                    prefix.erase(0, prefix.starts_with("│") ? std::string("│  ").size() : 3);
+    {   if (i > 0 && sort && sort->tree)
+        {   const auto& entry = ordered[i - 1];
+            auto prefix = entry.prefix;
+            const int prefix_limit = std::max
+            (   0, command_width - 3 - std::min(8, string_width(commands[i]))
+            );
+            while (string_width(prefix) > prefix_limit)
+            {   if (string_width(prefix) <= 3)
+                {   prefix.clear();
+                    break;
                 }
-                if (entry.has_children)
-                    sort->tree_marker_offsets[entry.process->pid] = string_width(prefix);
-                const auto collapsed = sort->collapsed.find(entry.process->pid);
-                const bool closed = collapsed != sort->collapsed.end()
-                    && collapsed->second == entry.process->start_time_raw;
-                commands[i] = prefix
-                    + (entry.has_children ? (closed ? "▶ " : "▼ ") : "  ")
-                    + commands[i];
+                prefix.erase(0, prefix.starts_with("│") ? std::string("│  ").size() : 3);
             }
-            command = text(std::move(commands[i])) | size(WIDTH, LESS_THAN, command_width);
+            if (entry.has_children)
+                sort->tree_marker_offsets[entry.process->pid] = string_width(prefix);
+            const auto collapsed = sort->collapsed.find(entry.process->pid);
+            const bool closed = collapsed != sort->collapsed.end()
+                && collapsed->second == entry.process->start_time_raw;
+            commands[i] = prefix
+                + (entry.has_children ? (closed ? "▶ " : "▼ ") : "  ")
+                + commands[i];
         }
-        if (i > 0 && (!sort || sort->selected_pid != ordered[i - 1].process->pid))
-            command = std::move(command) | dim;
-        rows[i].push_back(std::move(command));
+        command_min_width = std::max
+        (   command_min_width, std::min(string_width(commands[i]), command_width)
+        );
+        rows[i].cells.push_back({std::move(commands[i]), command_width});
     }
 
-    auto table = Table(std::move(rows));
-    table.SelectAll().SeparatorVertical(EMPTY);
-    table.SelectRow(0).Decorate(ftxui::bold);
-    table.SelectAll().DecorateCells
-    (   [](Element cell)
-        {   return hbox({text(" "), std::move(cell) | xflex_grow})
-            | xflex_grow_factor(0);
-        }
+    return std::make_shared<prc_table_node>
+    (   std::move(rows), std::move(column_widths), fixed_width + command_min_width, sort
     );
-    table.SelectColumn(-1).DecorateCells(xflex);
-    const auto header_background = bgcolor(active_theme().header_row);
-    table.SelectRow(0).DecorateCells(header_background);
-    table.SelectRow(0).DecorateSeparatorVertical(header_background);
-    const auto stripe = bgcolor(active_theme().stripe_row);
-    for (std::size_t i = 2; i <= ordered.size(); i += 2)
-        if (!sort || sort->selected_pid != ordered[i - 1].process->pid)
-        {   auto row = table.SelectRow(static_cast<int>(i));
-            row.DecorateCells(stripe);
-            row.DecorateSeparatorVertical(stripe);
-        }
-    if (sort && sort->selected_pid)
-        for (std::size_t i = 0; i < ordered.size(); ++i)
-            if (ordered[i].process->pid == *sort->selected_pid)
-            {   const auto highlight = bgcolor(active_theme().selected_row);
-                auto selected = table.SelectRow(static_cast<int>(i + 1));
-                selected.DecorateCells(highlight);
-                selected.DecorateSeparatorVertical(highlight);
-            }
-    if (sort)
-        for (std::size_t i = 0; i < sort->visible.size(); ++i)
-            table.SelectCell(static_cast<int>(i), 0).DecorateCells
-            (   reflect(sort->headers[static_cast<std::size_t>(sort->visible[i])])
-            );
-    return table.Render() | xflex;
 }
 
 } // namespace detail

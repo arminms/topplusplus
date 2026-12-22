@@ -324,6 +324,123 @@ TEST_CASE("Process table keeps its header aligned while scrolling")
     }
 }
 
+TEST_CASE("Cached process table follows the viewport and keeps global column widths")
+{   using namespace ftxui;
+    std::vector<sysproc::process_info> processes(300);
+    for (std::size_t i = 0; i < processes.size(); ++i)
+    {   processes[i].pid = static_cast<uint32_t>(i + 1);
+        processes[i].name = "worker" + std::to_string(i + 1);
+    }
+    processes.back().pid = 12345678;
+    processes.back().username = "longuser";
+    detail::prc_sort_state sort;
+    sort.selected_pid = 199;
+    scroll_state scroll;
+    auto table = detail::prc_content(processes, 80, 0, &sort, 1)
+        | scroll_view(scroll, true, detail::prc_header_lines);
+    const auto draw = [&](int height)
+    {   auto screen = Screen::Create(Dimension::Fixed(80), Dimension::Fixed(height));
+        Render(screen, table);
+        return screen;
+    };
+    const auto line = [](Screen& screen, int y)
+    {   std::string result;
+        for (int x = 0; x < screen.dimx(); ++x)
+            result += screen.PixelAt(x, y).character;
+        return result;
+    };
+    auto screen = draw(5);
+    const auto header = line(screen, 0);
+    REQUIRE(scroll.max_offset == 296);
+    REQUIRE(line(screen, 1).find("worker1") != std::string::npos);
+
+    scroll.offset = 198;
+    screen = draw(5);
+    REQUIRE(line(screen, 0) == header);
+    REQUIRE(line(screen, 1).find("worker199") != std::string::npos);
+    REQUIRE(screen.PixelAt(0, 1).background_color == detail::active_theme().selected_row);
+    Mouse mouse;
+    mouse.button = Mouse::Left;
+    mouse.motion = Mouse::Pressed;
+    mouse.x = 1;
+    mouse.y = 2;
+    REQUIRE(detail::prc_row_click(Event::Mouse("", mouse), scroll, processes, sort));
+    REQUIRE(sort.selected_pid == 200);
+
+    scroll.offset = scroll.max_offset;
+    screen = draw(5);
+    REQUIRE(line(screen, 0) == header);
+    REQUIRE(line(screen, 4).find("12345678") != std::string::npos);
+    REQUIRE(line(screen, 4).find("worker300") != std::string::npos);
+    screen = draw(8);
+    REQUIRE(scroll.offset == scroll.max_offset);
+    REQUIRE(line(screen, 0) == header);
+    REQUIRE(line(screen, 7).find("worker300") != std::string::npos);
+    scroll.offset = 1000;
+    screen = draw(1);
+    REQUIRE(scroll.offset == scroll.max_offset);
+    REQUIRE(line(screen, 0).find("worker300") != std::string::npos);
+}
+
+TEST_CASE("Filtered virtual process table clamps a previous scroll position")
+{   std::vector<sysproc::process_info> processes(30);
+    for (std::size_t i = 0; i < processes.size(); ++i)
+    {   processes[i].pid = static_cast<uint32_t>(i + 1);
+        processes[i].name = "worker";
+    }
+    processes[27].name = "unique-match";
+    detail::prc_sort_state sort;
+    scroll_state scroll;
+    auto draw = [&]
+    {   return render(detail::prc_content(processes, 80, 0, &sort, 1)
+                     | scroll_view(scroll, true, detail::prc_header_lines), 80, 5);
+    };
+    draw();
+    scroll.offset = scroll.max_offset;
+    sort.filter = "unique-match";
+    auto output = draw();
+    REQUIRE(scroll.offset == 0);
+    REQUIRE(scroll.max_offset == 0);
+    REQUIRE(sort.selected_pid == 28);
+    REQUIRE(output.find("unique-match") != std::string::npos);
+    sort.filter = "no match";
+    output = draw();
+    REQUIRE_FALSE(sort.selected_pid);
+    REQUIRE(output.find("COMMAND") != std::string::npos);
+    REQUIRE(output.find("unique-match") == std::string::npos);
+}
+
+TEST_CASE("Cached virtual process rows support and clear text selection")
+{   using namespace ftxui;
+    std::vector<sysproc::process_info> processes(20);
+    for (std::size_t i = 0; i < processes.size(); ++i)
+    {   processes[i].pid = static_cast<uint32_t>(i + 1);
+        processes[i].name = "worker" + std::to_string(i + 1);
+    }
+    scroll_state scroll;
+    auto table = detail::prc_content(processes, 80, 0, nullptr, 1)
+        | scroll_view(scroll, true, detail::prc_header_lines);
+    auto screen = Screen::Create(Dimension::Fixed(80), Dimension::Fixed(5));
+    Render(screen, table);
+    scroll.offset = 10;
+    Selection selection(0, 1, 78, 1);
+    screen = Screen::Create(Dimension::Fixed(80), Dimension::Fixed(5));
+    Render(screen, table.get(), selection);
+    REQUIRE(selection.GetParts().find("worker11") != std::string::npos);
+    int selected_x = -1;
+    for (int x = 0; x < 79; ++x)
+        if (screen.PixelAt(x, 1).character == "w")
+        {   selected_x = x;
+            break;
+        }
+    REQUIRE(selected_x >= 0);
+    REQUIRE(screen.PixelAt(selected_x, 1).inverted);
+
+    screen = Screen::Create(Dimension::Fixed(80), Dimension::Fixed(5));
+    Render(screen, table);
+    REQUIRE_FALSE(screen.PixelAt(selected_x, 1).inverted);
+}
+
 TEST_CASE("Process command falls back to name and removes control characters")
 {   sysproc::process_info process;
     process.name = "task\nname";

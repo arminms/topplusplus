@@ -8,6 +8,14 @@
 
 #include <ftxui/ftxui.hpp>
 
+namespace detail
+{   // A direct scroll_view child can lay out just the rows in this viewport.
+    struct virtual_scroll_content
+    {   virtual ~virtual_scroll_content() = default;
+        virtual void set_scroll_view(ftxui::Box view, int offset, int pinned) = 0;
+    };
+}
+
 namespace
 {   struct scroll_state
     {   int offset = 0;
@@ -27,6 +35,7 @@ namespace
                 ,   st_(st)
                 ,   reserve_scrollbar_(reserve_scrollbar)
                 ,   sticky_rows_(sticky_rows)
+                ,   virtual_content_(dynamic_cast<detail::virtual_scroll_content*>(children_[0].get()))
                 {}
                 void ComputeRequirement() override
                 {   Node::ComputeRequirement();
@@ -49,6 +58,11 @@ namespace
                     child_box_.y_max = box.y_min + content - 1;
                     if (reserve_scrollbar_ && st_.max_offset > 0 && child_box_.x_max > child_box_.x_min)
                         --child_box_.x_max;
+                    if (virtual_content_)
+                    {   auto view = box;
+                        view.x_max = child_box_.x_max;
+                        virtual_content_->set_scroll_view(view, st_.offset, pinned_);
+                    }
                     auto scrolled_box = child_box_;
                     scrolled_box.y_min -= st_.offset;
                     scrolled_box.y_max -= st_.offset;
@@ -58,7 +72,7 @@ namespace
                 {   const ftxui::Box saved = screen.stencil;
                     screen.stencil = ftxui::Box::Intersection(box_, saved);
                     struct restore { ftxui::Box& r; ftxui::Box v; ~restore() { r = v; } } rs{screen.stencil, saved};
-                    if (pinned_ > 0 && st_.offset > 0)
+                    if (pinned_ > 0 && st_.offset > 0 && !virtual_content_)
                     {   // Render both regions from the same layout to keep columns aligned.
                         auto header_box = box_;
                         header_box.y_max = header_box.y_min + pinned_ - 1;
@@ -90,6 +104,7 @@ namespace
                 scroll_state& st_;
                 bool reserve_scrollbar_;
                 int sticky_rows_;
+                detail::virtual_scroll_content* virtual_content_;
                 int pinned_ = 0;
                 ftxui::Box child_box_;
         };

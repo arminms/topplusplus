@@ -22,8 +22,50 @@ struct load_stop
     rgb color;
 };
 
-// Every color used by the UI. To add a theme, write a function like obsidian()
-// below and list it in themes().
+inline constexpr std::size_t load_color_steps = 1024;
+
+// Stops increase from 0 to 1, with RGB components in [0, 255].
+struct load_gradient
+{   std::array<load_stop, 4> stops;
+    std::array<rgb, load_color_steps + 1> colors{};
+
+    consteval explicit load_gradient(std::array<load_stop, 4> values)
+    :   stops(values)
+    {   for (std::size_t i = 0; i <= load_color_steps; ++i)
+        {   const double load = static_cast<double>(i) / load_color_steps;
+            colors[i] = stops.back().color;
+            for (std::size_t j = 1; j < stops.size(); ++j)
+            {   if (load > stops[j].at)
+                    continue;
+                const auto& a = stops[j - 1];
+                const auto& b = stops[j];
+                const double t = (load - a.at) / (b.at - a.at);
+                const auto mix = [t](int u, int v)
+                {   return static_cast<int>(u + (v - u) * t + 0.5);
+                };
+                colors[i] = {mix(a.color.r, b.color.r), mix(a.color.g, b.color.g),
+                             mix(a.color.b, b.color.b)};
+                break;
+            }
+        }
+    }
+};
+
+inline constexpr load_gradient obsidian_load
+(   {{{0.00, { 80, 200,  80}}, {0.50, {240, 220,  60}},
+      {0.75, {245, 150,  50}}, {1.00, {230,  60,  60}}}}
+);
+inline constexpr load_gradient dark_load
+(   {{{0.00, {134, 207, 134}}, {0.50, {224, 185, 127}},
+      {0.75, {205, 134,  26}}, {1.00, {239, 135, 115}}}}
+);
+inline constexpr load_gradient light_load
+(   {{{0.00, { 64, 160,  43}}, {0.50, {223, 142,  29}},
+      {0.75, {254, 100,  11}}, {1.00, {210,  15,  57}}}}
+);
+
+// Every color used by the UI. To add a theme, define its load_gradient, write
+// a function like obsidian() below and list it in themes().
 struct theme
 {   std::string_view name;
     ftxui::Color text;              // Regular text
@@ -41,7 +83,7 @@ struct theme
     ftxui::Color header_row;        // Process table header
     ftxui::Color stripe_row;        // Alternate rows of the process table
     ftxui::Color selected_row;      // Selected row of the process table
-    std::array<load_stop, 4> load;  // Gradient from idle to saturated
+    const load_gradient& load;     // Gradient from idle to saturated
 };
 
 inline theme obsidian()
@@ -63,12 +105,7 @@ inline theme obsidian()
     ,   .header_row = Color::RGB(16, 17, 26)
     ,   .stripe_row = Color::RGB(24, 25, 38)
     ,   .selected_row = Color::RGB(73, 77, 103)
-    ,   .load
-        =   {{  {0.00, { 80, 200,  80}}
-            ,   {0.50, {240, 220,  60}}
-            ,   {0.75, {245, 150,  50}}
-            ,   {1.00, {230,  60,  60}}
-            }}
+    ,   .load = obsidian_load
     };
 }
 
@@ -92,12 +129,7 @@ inline theme dark()
     ,   .header_row = Color::RGB(40, 41, 42)
     ,   .stripe_row = Color::RGB(32, 33, 34)
     ,   .selected_row = Color::RGB(49, 50, 51)
-    ,   .load
-        =   {{  {0.00, {134, 207, 134}}
-            ,   {0.50, {224, 185, 127}}
-            ,   {0.75, {205, 134,  26}}
-            ,   {1.00, {239, 135, 115}}
-            }}
+    ,   .load = dark_load
     };
 }
 
@@ -121,12 +153,7 @@ inline theme light()
     ,   .header_row = Color::RGB(204, 208, 218)
     ,   .stripe_row = Color::RGB(230, 233, 239)
     ,   .selected_row = Color::RGB(172, 176, 190)
-    ,   .load
-        =   {{  {0.00, { 64, 160,  43}}
-            ,   {0.50, {223, 142,  29}}
-            ,   {0.75, {254, 100,  11}}
-            ,   {1.00, {210,  15,  57}}
-            }}
+    ,   .load = light_load
     };
 }
 
