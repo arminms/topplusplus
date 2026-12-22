@@ -45,6 +45,7 @@ int main()
     const auto disks = hwinfo::disks();
     const auto networks = hwinfo::network_interfaces();
     double fps = 0.0, target_fps = 6.0;
+    bool show_fps = false;
     monitor monitors;
     monitors.sample_in_background();
     auto screen = App::Fullscreen();
@@ -292,17 +293,23 @@ int main()
             const auto system_time_info = formatted_time
             ?   text(std::format("{}", time_buffer))
             :   text("hh:mm:ss");
+            std::vector<Element> status_info
+            {   uptime_info | color(theme.text)
+            ,   text(" | ") | color(theme.button_separator)
+            ,   system_time_info | color(theme.text)
+            };
+            if (show_fps)
+            {   status_info.push_back
+                (   text(" | ") | color(theme.button_separator)
+                );
+                status_info.push_back
+                (   text(std::format("FPS: {:.0f}", fps)) | color(theme.text)
+                );
+            }
             auto document = vbox
             (   {   detail::center_between
                     (   hbox({text(" "), host_info | ftxui::bold | color(theme.accent)})
-                    ,   hbox
-                        (   {   uptime_info | color(theme.text)
-                            ,   text(" | ") | color(theme.button_separator)
-                            ,   system_time_info | color(theme.text)
-                            ,   text(" | ") | color(theme.button_separator)
-                            ,   text(std::format("FPS: {:.0f}", fps)) | color(theme.text)
-                            }
-                        )
+                    ,   hbox(std::move(status_info))
                     ,   hbox
                         (   {   theme_dropdown->Render() | color(theme.text)
                             ,   text(" | ") | color(theme.button_separator)
@@ -368,6 +375,12 @@ int main()
                 detail::next_theme();
                 theme_selection = static_cast<int>(detail::theme_index()) + 1;
                 apply_theme();
+                return true;
+            }
+            if (e == Event::Character('f'))
+            {   if (tab_index == prc_tab_index && process_state.captures_input())
+                    return false;
+                show_fps = !show_fps;
                 return true;
             }
             if (tab_index < 0
