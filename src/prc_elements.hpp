@@ -585,7 +585,7 @@ private:
         {   const auto index = visible_[i];
             auto row = table.SelectRow(static_cast<int>(i));
             if (index == 0)
-            {   row.Decorate(bold);
+            {   row.Decorate(ftxui::bold);
                 row.DecorateCells(bgcolor(active_theme().header_row));
                 row.DecorateSeparatorVertical(bgcolor(active_theme().header_row));
                 if (sort_)
