@@ -4,12 +4,12 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -79,28 +79,35 @@ inline void paint_background
             );
 }
 
-// Continuous shade along the theme's load gradient: from green (0) through
-// yellow and orange to red (1) in the default theme
+// The closest of 1025 shades along the active theme's load gradient.
 inline ftxui::Color load_color(double load)
-{   const auto& stops = active_theme().load;
-    load = std::clamp(load, 0.0, 1.0);
-    for (std::size_t i = 1; i < std::size(stops); ++i)
-    {   if (load > stops[i].at)
-            continue;
-        const auto& a = stops[i - 1];
-        const auto& b = stops[i];
-        const double t = (load - a.at) / (b.at - a.at);
-        const auto mix = [t](int u, int v)
-        {   return static_cast<std::uint8_t>(std::lround(u + (v - u) * t));
-        };
-        return ftxui::Color::RGB
-        (   mix(a.color.r, b.color.r)
-        ,   mix(a.color.g, b.color.g)
-        ,   mix(a.color.b, b.color.b)
-        );
+{   // NaN has no meaningful shade; infinities are clamped below.
+    if (std::isnan(load))
+        return ftxui::Color::Default;
+
+    using colors = std::array<ftxui::Color, load_color_steps + 1>;
+    constexpr auto modes = static_cast<std::size_t>(ftxui::Terminal::TrueColor) + 1;
+    // FTXUI converts RGB to the terminal palette, which can change after startup.
+    static std::vector<std::array<std::optional<colors>, modes>> cache(themes().size());
+    const auto theme = theme_index();
+    const auto mode = static_cast<std::size_t>(ftxui::Terminal::ColorSupport());
+    auto& palette = cache[theme][mode];
+    if (!palette)
+    {   palette.emplace();
+        const auto& gradient = themes()[theme].load.colors;
+        for (std::size_t i = 0; i < gradient.size(); ++i)
+        {   const auto& color = gradient[i];
+            (*palette)[i] = ftxui::Color::RGB
+            (   static_cast<std::uint8_t>(color.r)
+            ,   static_cast<std::uint8_t>(color.g)
+            ,   static_cast<std::uint8_t>(color.b)
+            );
+        }
     }
-    const auto& last = stops.back().color;
-    return ftxui::Color::RGB(last.r, last.g, last.b);
+
+    load = std::clamp(load, 0.0, 1.0);
+    const auto index = static_cast<std::size_t>(load * load_color_steps + 0.5);
+    return (*palette)[index];
 }
 
 // Wireframe surface in the style of canvas_animated.cpp's "2D gaussian plot".
