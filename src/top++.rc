@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Armin Sobhani
+//
+// Application icon, also shown by the Start menu and desktop shortcuts.
+1 ICON "top++.ico"

@@ -126,6 +126,18 @@ target_compile_definitions(top++ PRIVATE TOPPP_VERSION="${PROJECT_VERSION}" TOPP
 target_compile_features(top++ INTERFACE cxx_std_23)
 set_target_properties(top++ PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+## Windows application icon
+#
+set(TOPPP_ICON "${PROJECT_SOURCE_DIR}/doc/images/top++.ico")
+if(WIN32)
+  target_sources(top++ PRIVATE src/top++.rc)
+  set_source_files_properties(
+    src/top++.rc PROPERTIES
+    INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/doc/images"
+    OBJECT_DEPENDS "${TOPPP_ICON}"
+  )
+endif()
+
 ## link the C++ runtime statically as well
 #
 # MSVC is covered by CMAKE_MSVC_RUNTIME_LIBRARY above. macOS cannot link its
@@ -217,6 +229,8 @@ if(TOPPP_ENABLE_STATIC AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32
     set(CPACK_WIX_UPGRADE_GUID "2A0FF990-59CA-4BE8-A2C2-F63C639F97BF")
     set(CPACK_WIX_INSTALL_SCOPE "perUser")
     set(CPACK_PACKAGE_EXECUTABLES "top++" "top++")
+    set(CPACK_CREATE_DESKTOP_LINKS "top++")
+    set(CPACK_WIX_PRODUCT_ICON "${TOPPP_ICON}")
     set(CPACK_WIX_PATCH_FILE "${PROJECT_SOURCE_DIR}/cmake/wix_patch.xml")
     set(CPACK_PACKAGE_FILE_NAME "${PROJECT_NAME}-windows-x86_64")
   endif()
