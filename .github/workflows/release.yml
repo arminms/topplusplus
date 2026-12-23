@@ -53,10 +53,25 @@ jobs:
           cpack --config build/CPackConfig.cmake -C Release -G TGZ
         if: runner.os != 'Linux'
 
+      - name: Package Windows MSI
+        run: cpack --config build/CPackConfig.cmake -C Release -G WIX
+        if: runner.os == 'Windows'
+
       - name: Stash build artifact
         uses: actions/upload-artifact@v7
         with:
+          name: ${{ matrix.asset_name }}
           path: ${{ matrix.asset_name }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Stash Windows MSI artifact
+        uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: top++-windows-x86_64.msi
+          path: top++-windows-x86_64.msi
           archive: false
           if-no-files-found: error
           retention-days: 1
