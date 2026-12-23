@@ -152,6 +152,26 @@ TEST_CASE("Monitor saves per-thread CPU load history")
     }
 }
 
+TEST_CASE("Monitor saves per-NPU status history")
+{   monitor monitors{1s, start};
+    REQUIRE(monitors.npu_history().size() == monitors().npus.size());
+    for (const auto& history : monitors.npu_history())
+        REQUIRE(history.size() == 1);
+
+    monitors.tick(start + 300ms);
+    monitors.tick(start + 600ms);
+    for (const auto& history : monitors.npu_history())
+        REQUIRE(history.size() == 1);
+
+    monitors.tick(start + 1s);
+    REQUIRE(monitors.npu_history().size() == monitors().npus.size());
+    for (std::size_t i = 0; i < monitors.npu_history().size(); ++i)
+    {   const auto& history = monitors.npu_history()[i];
+        REQUIRE(history.size() == 2);
+        REQUIRE(history[1].has_value() == monitors().npus[i].has_value());
+    }
+}
+
 TEST_CASE("Monitor saves per-GPU status history")
 {   monitor monitors{1s, start};
     REQUIRE(monitors.gpu_history().size() == monitors().gpus.size());

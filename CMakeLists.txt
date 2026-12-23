@@ -92,7 +92,7 @@ if(NOT lfreist-hwinfo_FOUND)
     FetchContent_Declare(
       hwinfo
       GIT_REPOSITORY https://github.com/arminms/hwinfo
-      GIT_TAG        wsl-nvidia-gpu-support
+      GIT_TAG        npu_support
       GIT_SHALLOW    TRUE
       ${TOPPP_FETCH_EXCLUDE_FROM_ALL}
     )
