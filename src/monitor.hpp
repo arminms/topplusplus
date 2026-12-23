@@ -23,6 +23,7 @@ struct monitor
     {   hwinfo::result<hwinfo::CpuLoad> cpu;
         hwinfo::result<std::vector<hwinfo::Hertz>> frequencies;
         std::vector<hwinfo::result<hwinfo::GpuStatus>> gpus;
+        std::vector<hwinfo::result<hwinfo::NpuStatus>> npus;
         hwinfo::result<hwinfo::MemoryUsage> memory;
         std::vector<sysproc::process_info> processes;
         // std::vector<std::pair<std::filesystem::path, hwinfo::result<hwinfo::DiskSpace>>> disks;
@@ -55,6 +56,10 @@ struct monitor
                     }
                 );
             }
+        const auto npus = hwinfo::npus();
+        if (npus)
+            for (const auto& npu : *npus)
+                npu_samplers_.emplace_back(npu);
         last_snapshot_ = take_snapshot();
         record_history();
         last_interval_ = start.value_or(clock::now());
@@ -119,6 +124,11 @@ struct monitor
     // GPU status history (one buffer per GPU), oldest sample first.
     const std::vector<circular_buffer_64<hwinfo::result<hwinfo::GpuStatus>>>& gpu_history() const
     {   return gpu_history_;
+    }
+
+    // NPU status history (one buffer per NPU), oldest sample first.
+    const std::vector<circular_buffer_64<hwinfo::result<hwinfo::NpuStatus>>>& npu_history() const
+    {   return npu_history_;
     }
 
     // Memory usage history, oldest sample first.
@@ -273,6 +283,8 @@ struct monitor
             }
             current.gpus.push_back(std::move(status));
         }
+        for (auto& sampler : npu_samplers_)
+            current.npus.push_back(sampler.sample());
         return current;
     }
 
@@ -287,6 +299,7 @@ private:
     {   cpu_history_.clear();
         cpu_total_history_ = {};
         gpu_history_.clear();
+        npu_history_.clear();
         memory_history_ = {};
         reset_process_history();
     }
@@ -321,6 +334,11 @@ private:
             gpu_history_.resize(last_snapshot_.gpus.size());
         for (std::size_t i = 0; i < last_snapshot_.gpus.size(); ++i)
             gpu_history_[i].push(last_snapshot_.gpus[i]);
+
+        if (npu_history_.size() < last_snapshot_.npus.size())
+            npu_history_.resize(last_snapshot_.npus.size());
+        for (std::size_t i = 0; i < last_snapshot_.npus.size(); ++i)
+            npu_history_[i].push(last_snapshot_.npus[i]);
 
         memory_history_.push(last_snapshot_.memory);
 
@@ -426,12 +444,14 @@ private:
     std::vector<hwinfo::GpuSampler> gpu_samplers_;
     std::vector<hwinfo::GpuType> gpu_types_;
     std::vector<sysproc::gpu_identity> gpu_identities_;
+    std::vector<hwinfo::NpuSampler> npu_samplers_;
     snapshot last_snapshot_;
     bool background_sampling_ = false;
     std::future<snapshot> pending_;
     std::vector<circular_buffer_64<double>> cpu_history_;
     circular_buffer_64<std::optional<double>> cpu_total_history_;
     std::vector<circular_buffer_64<hwinfo::result<hwinfo::GpuStatus>>> gpu_history_;
+    std::vector<circular_buffer_64<hwinfo::result<hwinfo::NpuStatus>>> npu_history_;
     circular_buffer_64<hwinfo::result<hwinfo::MemoryUsage>> memory_history_;
     std::optional<uint32_t> selected_process_pid_;
     uint64_t selected_process_start_time_raw_ = 0;

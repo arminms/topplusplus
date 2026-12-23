@@ -18,6 +18,7 @@
 #include "monitor.hpp"
 #include "cpu_elements.hpp"
 #include "gpu_elements.hpp"
+#include "npu_elements.hpp"
 #include "ram_elements.hpp"
 #include "prc_elements.hpp"
 #include "sys_elements.hpp"
@@ -42,6 +43,7 @@ int main()
     const auto mainboard = hwinfo::mainboard();
     const auto cpus = hwinfo::cpus();
     const auto gpus = hwinfo::gpus();
+    const auto npus = hwinfo::npus();
     const auto disks = hwinfo::disks();
     const auto networks = hwinfo::network_interfaces();
     double fps = 0.0, target_fps = 6.0;
@@ -81,6 +83,7 @@ int main()
 
     scroll_state cpu_scroll;
     scroll_state gpu_scroll;
+    scroll_state npu_scroll;
     scroll_state ram_scroll;
     scroll_state sys_scroll;
     scroll_state prc_scroll;
@@ -122,6 +125,30 @@ int main()
             |   size(WIDTH, LESS_THAN, term_width)
             |   color(detail::active_theme().frame);
             return content | scroll_view(gpu_scroll) | flex;
+        }
+    );
+
+// -----------------------------------------------------------------------------
+// NPU tab
+// -----------------------------------------------------------------------------
+
+    auto npu_tab = Renderer
+    (   [&screen, &npus, &monitors, &npu_scroll]
+        {   if (!npus)
+                return text(std::format("Error: {}", npus.error())) | flex;
+            if (npus->empty())
+                return text("No NPUs were detected") | flex;
+
+            Elements devices;
+            for (std::size_t i = 0; i < npus->size(); ++i)
+                devices.push_back(detail::npu_content(screen, (*npus)[i], i, monitors));
+            const int term_width = screen.dimx() > 6 ? screen.dimx() - 6 : 40;
+            auto content = detail::npu_grid
+            (   term_width, npu_scroll.view_height, std::move(devices)
+            )
+            |   size(WIDTH, LESS_THAN, term_width)
+            |   color(detail::active_theme().frame);
+            return content | scroll_view(npu_scroll) | flex;
         }
     );
 
@@ -173,20 +200,31 @@ int main()
 
     constexpr int prc_tab_index = 0;
     constexpr int cpu_tab_index = 1;
-    constexpr int gpu_tab_index = 2;
-    const bool has_gpu_tab = !(gpus && gpus->empty());
-    const int ram_tab_index = has_gpu_tab ? 3 : 2;
-    const int sys_tab_index = has_gpu_tab ? 4 : 3;
-    const int nfo_tab_index = sys_tab_index + 1;
+    const bool has_gpu_tab = gpus && !gpus->empty();
+    const bool has_npu_tab = npus && !npus->empty();
+    int next_tab_index = cpu_tab_index + 1;
+    const int gpu_tab_index = has_gpu_tab ? next_tab_index++ : -1;
+    const int npu_tab_index = has_npu_tab ? next_tab_index++ : -1;
+    const int ram_tab_index = next_tab_index++;
+    const int sys_tab_index = next_tab_index++;
+    const int nfo_tab_index = next_tab_index++;
     int tab_index = prc_tab_index;
-    std::vector<std::string> tab_entries =
-    {   "  TOP  "
-    ,   "  CPU  "
-    ,   "  GPU  "
-    ,   "  RAM  "
-    ,   "  SYS  "
-    ,   "  NFO  "
-    };
+    std::vector<std::string> tab_entries{"  TOP  ", "  CPU  "};
+    std::vector<ftxui::Component> tab_components{prc_tab, cpu_tab};
+    if (has_gpu_tab)
+    {   tab_entries.emplace_back("  GPU  ");
+        tab_components.push_back(gpu_tab);
+    }
+    if (has_npu_tab)
+    {   tab_entries.emplace_back("  NPU  ");
+        tab_components.push_back(npu_tab);
+    }
+    tab_entries.emplace_back("  RAM  ");
+    tab_components.push_back(ram_tab);
+    tab_entries.emplace_back("  SYS  ");
+    tab_components.push_back(sys_tab);
+    tab_entries.emplace_back("  NFO  ");
+    tab_components.push_back(nfo_tab);
     // The underline colors are fixed on construction, so the menu has to be
     // rebuilt to follow a theme change.
     auto make_tab_selection = [&]
@@ -196,16 +234,7 @@ int main()
         return Menu(&tab_entries, &tab_index, option);
     };
     auto tab_selection = make_tab_selection();
-    auto tab_container = Container::Tab
-    (   {   prc_tab,
-            cpu_tab,
-            gpu_tab,
-            ram_tab,
-            sys_tab,
-            nfo_tab,
-        }
-    ,   &tab_index
-    );
+    auto tab_container = Container::Tab(tab_components, &tab_index);
     auto tab_content = tab_container;
     auto exit_button = Button
     (   "x"
@@ -256,11 +285,6 @@ int main()
             exit_button->TakeFocus();
     };
     apply_theme();
-    // remove GPU tab if no GPUs are detected
-    if (!has_gpu_tab)
-    {   tab_entries.erase(tab_entries.begin() + gpu_tab_index);
-        tab_container->ChildAt(gpu_tab_index)->Detach();
-    }
     auto main_renderer = Renderer
     (   main_container
     ,   [&]

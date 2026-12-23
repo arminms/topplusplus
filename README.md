@@ -25,6 +25,7 @@ Multiplatform system information and monitoring tool in `C++23`. Under the hood,
 ## Features
 * 🖥️ Multiplatform (Linux/macOS/Windows)
 * 🕹️ Out of the box support for GPUs (AMD/Apple/Intel/NVIDIA)
+* 🧠 Out of the box support for NPUs (Intel)
 * 📱 Responsive interface
 * 🎨 Theme-aware interface with light/dark autodetection mode in supporting terminals
 * 📦 Single self-contained executable

@@ -33,11 +33,11 @@ constexpr int gpu_max_height = 40;
 // A single load series with its legend inside the canvas, like the legends of
 // gpu_plot_load_n_memory: a marker shaded by the current load, the name and
 // the percentage, in headroom reserved above the plot area.
-template <typename Value>
+template <typename Status, typename Value>
 ftxui::Element gpu_plot_legend
 (   std::string name
 ,   std::optional<double> current_load
-,   circular_buffer_64<hwinfo::result<hwinfo::GpuStatus>> const& history
+,   circular_buffer_64<hwinfo::result<Status>> const& history
 ,   Value value
 ,   bool left_separator = true
 ,   int min_height = 8
