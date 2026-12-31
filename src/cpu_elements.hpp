@@ -195,28 +195,16 @@ ftxui::Elements socket_content_filled_plot
     return detail::plot_socket
     (   screen, cpu, mon
     ,   [](Canvas& c, auto const& geo, auto const& h, std::size_t offset)
-        {   // A vertical line from the baseline up to the (linearly
-            // interpolated) load at every pixel column, colored by that load.
-            const auto fill = [&](int x, double load)
-            {   c.DrawPointLine
-                (   x, geo.y(load), x, geo.px_h - 1, detail::load_color(load)
-                );
-            };
+        {   std::vector<detail::plot_point> path;
+            path.reserve(geo.n);
             for (std::size_t k = 0; k < geo.n; ++k)
-            {   const int x1 = geo.x(k);
-                const double l1 = h[offset + k];
-                if (k == 0)
-                {   fill(x1, l1);
-                    continue;
-                }
-                const int x0 = geo.x(k - 1);
-                const double l0 = h[offset + k - 1];
-                for (int x = x0 + 1; x <= x1; ++x)
-                    fill
-                    (   x
-                    ,   x1 == x0 ? l1 : l0 + (l1 - l0) * (x - x0) / (x1 - x0)
-                    );
-            }
+                path.push_back
+                (   {double(geo.x(k)), double(geo.y(h[offset + k])), h[offset + k]}
+                );
+            detail::draw_filled_plot
+            (   c, path, geo.px_h - 1
+            ,   [](double load) { return detail::load_color(load); }
+            );
         }
     );
 }

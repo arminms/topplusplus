@@ -103,30 +103,24 @@ ftxui::Element gpu_plot_legend
                     )
                 );
             };
-            const auto fill = [&](int px, double load)
-            {   c.DrawPointLine(px, y(load), px, height - 1, load_color(load));
+            std::vector<plot_point> path;
+            const auto draw_path = [&]
+            {   draw_filled_plot
+                (   c, path, height - 1
+                ,   [](double load) { return load_color(load); }
+                );
+                path.clear();
             };
-            std::optional<double> previous;
-            int previous_x = 0;
             for (std::size_t k = 0; k < n; ++k)
             {   const auto& sample = history[history.size() - n + k];
                 const auto current = sample ? value(*sample) : std::nullopt;
-                const int current_x = x(k);
-                if (current)
-                {   const int span = current_x - previous_x;
-                    if (previous && span)
-                        for (int px = previous_x + 1; px <= current_x; ++px)
-                            fill
-                            (   px
-                            ,   *previous + (*current - *previous)
-                                * (px - previous_x) / span
-                            );
-                    else
-                        fill(current_x, *current);
+                if (!current)
+                {   draw_path();
+                    continue;
                 }
-                previous = current;
-                previous_x = current_x;
+                path.push_back({double(x(k)), double(y(*current)), *current});
             }
+            draw_path();
         }
     )
     |   size(HEIGHT, GREATER_THAN, min_height)

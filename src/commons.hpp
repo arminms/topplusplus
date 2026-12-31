@@ -128,6 +128,37 @@ inline void draw_plot_trace
     }
 }
 
+inline void draw_filled_plot
+(   ftxui::Canvas& canvas
+,   const std::vector<plot_point>& path
+,   int baseline
+,   auto const& shade
+)
+{   const auto points = chaikin_smooth(path);
+    std::optional<plot_point> previous;
+    for (const auto& current : points)
+    {   const int x = static_cast<int>(std::lround(current.x));
+        const auto fill = [&](int px, double y, double value)
+        {   canvas.DrawPointLine
+            (   px, static_cast<int>(std::lround(y)), px, baseline, shade(value)
+            );
+        };
+        const int previous_x = previous
+            ? static_cast<int>(std::lround(previous->x)) : x;
+        if (previous && x > previous_x)
+            for (int px = previous_x + 1; px <= x; ++px)
+            {   const double t = double(px - previous_x) / (x - previous_x);
+                fill
+                (   px, previous->y + (current.y - previous->y) * t
+                ,   previous->value + (current.value - previous->value) * t
+                );
+            }
+        else
+            fill(x, current.y, current.value);
+        previous = current;
+    }
+}
+
 inline std::string join(auto&& range, std::string_view separator = ",")
 {   std::string out;
     for (const auto& value : range)
