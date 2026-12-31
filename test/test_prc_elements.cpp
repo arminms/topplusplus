@@ -170,6 +170,22 @@ TEST_CASE("Process plot shows only 100, 50 and 0 axis markers")
     }
 }
 
+TEST_CASE("Process plot Chaikin smoothing preserves endpoints and softens peaks")
+{   const std::vector<detail::plot_point> points
+    {   {0.0, 0.0, 0.0}
+    ,   {2.0, 2.0, 1.0}
+    ,   {4.0, 0.0, 0.0}
+    };
+    const auto smoothed = detail::chaikin_smooth(points);
+    REQUIRE(smoothed.size() == 6);
+    REQUIRE(smoothed.front().x == points.front().x);
+    REQUIRE(smoothed.front().y == points.front().y);
+    REQUIRE(smoothed.back().x == points.back().x);
+    REQUIRE(smoothed.back().y == points.back().y);
+    REQUIRE(smoothed[2].value == 0.75);
+    REQUIRE(smoothed[3].value == 0.75);
+}
+
 TEST_CASE("Process plot reflects normalized CPU values and history")
 {   circular_buffer_64<std::optional<double>> raw;
     circular_buffer_64<std::optional<double>> scaled;

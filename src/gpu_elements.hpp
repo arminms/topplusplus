@@ -238,47 +238,21 @@ ftxui::Element gpu_plot_load_n_memory
             // Segments are split into one-pixel pieces so that the shade
             // follows the value along steep slopes
             const auto trace = [&](auto const& value, auto const& shade)
-            {   std::optional<std::pair<int, int>> previous;
-                double previous_value = 0.0;
+            {   std::vector<plot_point> path;
+                const auto draw_path = [&]
+                {   draw_plot_trace(c, path, shade);
+                    path.clear();
+                };
                 for (std::size_t k = 0; k < n; ++k)
                 {   const auto& sample = history[history.size() - n + k];
                     const auto current = sample ? value(*sample) : std::nullopt;
                     if (!current)
-                    {   previous.reset();
+                    {   draw_path();
                         continue;
                     }
-                    const std::pair<int, int> point{x(k), y(*current)};
-                    if (previous)
-                    {   const int dx = point.first - previous->first;
-                        const int dy = point.second - previous->second;
-                        const int steps
-                        =   std::max({std::abs(dx), std::abs(dy), 1});
-                        const auto at = [&](int i)
-                        {   return std::pair
-                            {   previous->first
-                                + static_cast<int>(std::lround(double(dx) * i / steps))
-                            ,   previous->second
-                                + static_cast<int>(std::lround(double(dy) * i / steps))
-                            };
-                        };
-                        for (int i = 0; i < steps; ++i)
-                        {   const auto from = at(i);
-                            const auto to = at(i + 1);
-                            c.DrawPointLine
-                            (   from.first, from.second, to.first, to.second
-                            ,   shade
-                                (   previous_value
-                                    + (*current - previous_value)
-                                    * (i + 0.5) / steps
-                                )
-                            );
-                        }
-                    }
-                    else
-                        c.DrawPoint(point.first, point.second, true, shade(*current));
-                    previous = point;
-                    previous_value = *current;
+                    path.push_back({double(x(k)), double(y(*current)), *current});
                 }
+                draw_path();
             };
             trace(memory_value, [](double) { return active_theme().graph; });
             trace(load_value, [](double load) { return load_color(load); });
