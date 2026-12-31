@@ -69,12 +69,15 @@ ftxui::Element cpu_load_n_memory_plot
             const int plot_width = width - axis_px;
             const auto trace = [&](auto const& history, auto const& value, auto const& shade)
             {   const std::size_t n = visible_samples(history.size(), interval);
-                std::optional<std::pair<int, int>> previous;
-                double previous_value = 0.0;
+                std::vector<plot_point> path;
+                const auto draw_path = [&]
+                {   draw_plot_trace(c, path, shade);
+                    path.clear();
+                };
                 for (std::size_t k = 0; k < n; ++k)
                 {   const auto current = value(history[history.size() - n + k]);
                     if (!current)
-                    {   previous.reset();
+                    {   draw_path();
                         continue;
                     }
                     const int x = width - 1 - static_cast<int>
@@ -83,36 +86,9 @@ ftxui::Element cpu_load_n_memory_plot
                         /   (window - 1)
                         )
                     );
-                    const std::pair<int, int> point{x, y(*current)};
-                    if (previous)
-                    {   const int dx = point.first - previous->first;
-                        const int dy = point.second - previous->second;
-                        const int steps = std::max({std::abs(dx), std::abs(dy), 1});
-                        const auto at = [&](int i)
-                        {   return std::pair
-                            {   previous->first
-                                + static_cast<int>(std::lround(double(dx) * i / steps))
-                            ,   previous->second
-                                + static_cast<int>(std::lround(double(dy) * i / steps))
-                            };
-                        };
-                        for (int i = 0; i < steps; ++i)
-                        {   const auto from = at(i);
-                            const auto to = at(i + 1);
-                            c.DrawPointLine
-                            (   from.first, from.second, to.first, to.second
-                            ,   shade
-                                (   previous_value
-                                    + (*current - previous_value) * (i + 0.5) / steps
-                                )
-                            );
-                        }
-                    }
-                    else
-                        c.DrawPoint(point.first, point.second, true, shade(*current));
-                    previous = point;
-                    previous_value = *current;
+                    path.push_back({double(x), double(y(*current)), *current});
                 }
+                draw_path();
             };
             trace
             (   load_history
@@ -194,17 +170,16 @@ ftxui::Elements socket_content_plot
     return detail::plot_socket
     (   screen, cpu, mon
     ,   [](Canvas& c, auto const& geo, auto const& h, std::size_t offset)
-        {   for (std::size_t k = 0; k < geo.n; ++k)
-            {   const int x = geo.x(k);
-                const int y = geo.y(h[offset + k]);
-                if (k)
-                    c.DrawPointLine
-                    (   geo.x(k - 1), geo.y(h[offset + k - 1]), x, y
-                    ,   detail::load_color(h[offset + k])
-                    );
-                else
-                    c.DrawPoint(x, y, true, detail::load_color(h[offset + k]));
-            }
+        {   std::vector<detail::plot_point> path;
+            path.reserve(geo.n);
+            for (std::size_t k = 0; k < geo.n; ++k)
+                path.push_back
+                (   {double(geo.x(k)), double(geo.y(h[offset + k])), h[offset + k]}
+                );
+            detail::draw_plot_trace
+            (   c, path
+            ,   [](double load) { return detail::load_color(load); }
+            );
         }
     );
 }
@@ -220,28 +195,16 @@ ftxui::Elements socket_content_filled_plot
     return detail::plot_socket
     (   screen, cpu, mon
     ,   [](Canvas& c, auto const& geo, auto const& h, std::size_t offset)
-        {   // A vertical line from the baseline up to the (linearly
-            // interpolated) load at every pixel column, colored by that load.
-            const auto fill = [&](int x, double load)
-            {   c.DrawPointLine
-                (   x, geo.y(load), x, geo.px_h - 1, detail::load_color(load)
-                );
-            };
+        {   std::vector<detail::plot_point> path;
+            path.reserve(geo.n);
             for (std::size_t k = 0; k < geo.n; ++k)
-            {   const int x1 = geo.x(k);
-                const double l1 = h[offset + k];
-                if (k == 0)
-                {   fill(x1, l1);
-                    continue;
-                }
-                const int x0 = geo.x(k - 1);
-                const double l0 = h[offset + k - 1];
-                for (int x = x0 + 1; x <= x1; ++x)
-                    fill
-                    (   x
-                    ,   x1 == x0 ? l1 : l0 + (l1 - l0) * (x - x0) / (x1 - x0)
-                    );
-            }
+                path.push_back
+                (   {double(geo.x(k)), double(geo.y(h[offset + k])), h[offset + k]}
+                );
+            detail::draw_filled_plot
+            (   c, path, geo.px_h - 1
+            ,   [](double load) { return detail::load_color(load); }
+            );
         }
     );
 }

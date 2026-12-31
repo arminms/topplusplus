@@ -103,30 +103,24 @@ ftxui::Element gpu_plot_legend
                     )
                 );
             };
-            const auto fill = [&](int px, double load)
-            {   c.DrawPointLine(px, y(load), px, height - 1, load_color(load));
+            std::vector<plot_point> path;
+            const auto draw_path = [&]
+            {   draw_filled_plot
+                (   c, path, height - 1
+                ,   [](double load) { return load_color(load); }
+                );
+                path.clear();
             };
-            std::optional<double> previous;
-            int previous_x = 0;
             for (std::size_t k = 0; k < n; ++k)
             {   const auto& sample = history[history.size() - n + k];
                 const auto current = sample ? value(*sample) : std::nullopt;
-                const int current_x = x(k);
-                if (current)
-                {   const int span = current_x - previous_x;
-                    if (previous && span)
-                        for (int px = previous_x + 1; px <= current_x; ++px)
-                            fill
-                            (   px
-                            ,   *previous + (*current - *previous)
-                                * (px - previous_x) / span
-                            );
-                    else
-                        fill(current_x, *current);
+                if (!current)
+                {   draw_path();
+                    continue;
                 }
-                previous = current;
-                previous_x = current_x;
+                path.push_back({double(x(k)), double(y(*current)), *current});
             }
+            draw_path();
         }
     )
     |   size(HEIGHT, GREATER_THAN, min_height)
@@ -238,47 +232,21 @@ ftxui::Element gpu_plot_load_n_memory
             // Segments are split into one-pixel pieces so that the shade
             // follows the value along steep slopes
             const auto trace = [&](auto const& value, auto const& shade)
-            {   std::optional<std::pair<int, int>> previous;
-                double previous_value = 0.0;
+            {   std::vector<plot_point> path;
+                const auto draw_path = [&]
+                {   draw_plot_trace(c, path, shade);
+                    path.clear();
+                };
                 for (std::size_t k = 0; k < n; ++k)
                 {   const auto& sample = history[history.size() - n + k];
                     const auto current = sample ? value(*sample) : std::nullopt;
                     if (!current)
-                    {   previous.reset();
+                    {   draw_path();
                         continue;
                     }
-                    const std::pair<int, int> point{x(k), y(*current)};
-                    if (previous)
-                    {   const int dx = point.first - previous->first;
-                        const int dy = point.second - previous->second;
-                        const int steps
-                        =   std::max({std::abs(dx), std::abs(dy), 1});
-                        const auto at = [&](int i)
-                        {   return std::pair
-                            {   previous->first
-                                + static_cast<int>(std::lround(double(dx) * i / steps))
-                            ,   previous->second
-                                + static_cast<int>(std::lround(double(dy) * i / steps))
-                            };
-                        };
-                        for (int i = 0; i < steps; ++i)
-                        {   const auto from = at(i);
-                            const auto to = at(i + 1);
-                            c.DrawPointLine
-                            (   from.first, from.second, to.first, to.second
-                            ,   shade
-                                (   previous_value
-                                    + (*current - previous_value)
-                                    * (i + 0.5) / steps
-                                )
-                            );
-                        }
-                    }
-                    else
-                        c.DrawPoint(point.first, point.second, true, shade(*current));
-                    previous = point;
-                    previous_value = *current;
+                    path.push_back({double(x(k)), double(y(*current)), *current});
                 }
+                draw_path();
             };
             trace(memory_value, [](double) { return active_theme().graph; });
             trace(load_value, [](double load) { return load_color(load); });

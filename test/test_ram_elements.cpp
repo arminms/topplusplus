@@ -3,6 +3,7 @@
 //
 #include <catch2/catch_test_macros.hpp>
 
+#include "gpu_elements.hpp"
 #include "ram_elements.hpp"
 #include "scroll_view.hpp"
 
@@ -16,6 +17,76 @@ std::string render(ftxui::Element element)
     return screen.ToString();
 }
 
+}
+
+TEST_CASE("Filled plots smooth peaks while keeping endpoints and baseline")
+{   ftxui::Canvas canvas(32, 40);
+    detail::draw_filled_plot
+    (   canvas
+    ,   {{4, 36, 0.0}, {16, 4, 1.0}, {28, 36, 0.0}}
+    ,   39, [](double) { return ftxui::Color::White; }
+    );
+    auto screen = ftxui::Screen::Create
+    (   ftxui::Dimension::Fixed(16), ftxui::Dimension::Fixed(10)
+    );
+    ftxui::Render(screen, ftxui::canvas(std::move(canvas)));
+    const auto filled = [&](int x, int y)
+    {   const auto& character = screen.PixelAt(x, y).character;
+        return !character.empty() && character != " ";
+    };
+    REQUIRE_FALSE(filled(8, 1));
+    REQUIRE(filled(8, 3));
+    REQUIRE(filled(2, 9));
+    REQUIRE(filled(8, 9));
+    REQUIRE(filled(14, 9));
+}
+
+TEST_CASE("GPU and NPU filled plots smooth peaks and preserve gaps")
+{   const auto check = []<typename Status>()
+    {   circular_buffer_64<hwinfo::result<Status>> history;
+        const auto draw = [&]
+        {   auto screen = ftxui::Screen::Create
+            (   ftxui::Dimension::Fixed(100), ftxui::Dimension::Fixed(16)
+            );
+            ftxui::Render
+            (   screen, detail::gpu_plot_legend
+                (   "Load", 0.0, history
+                ,   [](const Status& sample) { return sample.utilization; }
+                ,   false, 8, 10.0
+                )
+            );
+            return screen;
+        };
+        history.push(Status{.utilization = 0.0});
+        history.push(Status{.utilization = 1.0});
+        history.push(Status{.utilization = 0.0});
+        auto peak = draw();
+        const auto filled = [](const auto& screen, int x, int y)
+        {   const auto& character = screen.PixelAt(x, y).character;
+            return !character.empty() && character != " ";
+        };
+        for (int x = 70; x < 95; ++x)
+            REQUIRE_FALSE(filled(peak, x, 2));
+        REQUIRE(filled(peak, 82, 5));
+        REQUIRE(filled(peak, 82, 14));
+
+        for (const bool query_error : {false, true})
+        {   circular_buffer_64<hwinfo::result<Status>> gap;
+            gap.push(Status{.utilization = 1.0});
+            if (query_error)
+                gap.push(std::unexpected(hwinfo::error(hwinfo::errc::io_error, "test")));
+            else
+                gap.push(Status{.utilization = std::nullopt});
+            gap.push(Status{.utilization = 1.0});
+            history = gap;
+            auto missing = draw();
+            REQUIRE_FALSE(filled(missing, 82, 10));
+            REQUIRE(filled(missing, 67, 10));
+            REQUIRE(filled(missing, 98, 10));
+        }
+    };
+    check.template operator()<hwinfo::GpuStatus>();
+    check.template operator()<hwinfo::NpuStatus>();
 }
 
 TEST_CASE("RAM modules collapse independently and keep their state")

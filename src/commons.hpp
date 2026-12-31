@@ -56,6 +56,109 @@ inline double sample_slots(std::size_t age, double interval = 1.0)
 {   return static_cast<double>(age) * interval;
 }
 
+struct plot_point
+{   double x;
+    double y;
+    double value;
+};
+
+inline std::vector<plot_point> chaikin_smooth(const std::vector<plot_point>& points)
+{   if (points.size() < 3)
+        return points;
+
+    const auto blend = [](const plot_point& a, const plot_point& b, double t)
+    {   return plot_point
+        {   a.x + (b.x - a.x) * t
+        ,   a.y + (b.y - a.y) * t
+        ,   a.value + (b.value - a.value) * t
+        };
+    };
+    std::vector<plot_point> smoothed;
+    smoothed.reserve(points.size() * 2);
+    smoothed.push_back(points.front());
+    for (std::size_t i = 0; i + 1 < points.size(); ++i)
+    {   smoothed.push_back(blend(points[i], points[i + 1], 0.25));
+        smoothed.push_back(blend(points[i], points[i + 1], 0.75));
+    }
+    smoothed.push_back(points.back());
+    return smoothed;
+}
+
+inline void draw_plot_trace
+(   ftxui::Canvas& canvas
+,   const std::vector<plot_point>& path
+,   auto const& shade
+)
+{   const auto points = chaikin_smooth(path);
+    std::optional<std::pair<int, int>> previous;
+    double previous_value = 0.0;
+    for (const auto& current : points)
+    {   const std::pair<int, int> point
+        {   static_cast<int>(std::lround(current.x))
+        ,   static_cast<int>(std::lround(current.y))
+        };
+        if (previous)
+        {   const int dx = point.first - previous->first;
+            const int dy = point.second - previous->second;
+            const int steps = std::max({std::abs(dx), std::abs(dy), 1});
+            const auto at = [&](int i)
+            {   return std::pair
+                {   previous->first + static_cast<int>
+                    (std::lround(double(dx) * i / steps))
+                ,   previous->second + static_cast<int>
+                    (std::lround(double(dy) * i / steps))
+                };
+            };
+            for (int i = 0; i < steps; ++i)
+            {   const auto from = at(i);
+                const auto to = at(i + 1);
+                canvas.DrawPointLine
+                (   from.first, from.second, to.first, to.second
+                ,   shade
+                    (   previous_value
+                        + (current.value - previous_value) * (i + 0.5) / steps
+                    )
+                );
+            }
+        }
+        else
+            canvas.DrawPoint(point.first, point.second, true, shade(current.value));
+        previous = point;
+        previous_value = current.value;
+    }
+}
+
+inline void draw_filled_plot
+(   ftxui::Canvas& canvas
+,   const std::vector<plot_point>& path
+,   int baseline
+,   auto const& shade
+)
+{   const auto points = chaikin_smooth(path);
+    std::optional<plot_point> previous;
+    for (const auto& current : points)
+    {   const int x = static_cast<int>(std::lround(current.x));
+        const auto fill = [&](int px, double y, double value)
+        {   canvas.DrawPointLine
+            (   px, static_cast<int>(std::lround(y)), px, baseline, shade(value)
+            );
+        };
+        const int previous_x = previous
+            ? static_cast<int>(std::lround(previous->x)) : x;
+        if (previous && x > previous_x)
+            for (int px = previous_x + 1; px <= x; ++px)
+            {   const double t = double(px - previous_x) / (x - previous_x);
+                fill
+                (   px, previous->y + (current.y - previous->y) * t
+                ,   previous->value + (current.value - previous->value) * t
+                );
+            }
+        else
+            fill(x, current.y, current.value);
+        previous = current;
+    }
+}
+
 inline std::string join(auto&& range, std::string_view separator = ",")
 {   std::string out;
     for (const auto& value : range)

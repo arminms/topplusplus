@@ -162,52 +162,30 @@ inline ftxui::Element usage_plot
             c.DrawText(2 * (3 - static_cast<int>(marker.size())),
                        row * cell_height, marker, active_theme().axis);
         }
-
         const int plot_width = width - axis_px;
         const auto trace = [&](const plot_series& series)
         {   const auto& history = *series.history;
             const std::size_t n = detail::visible_samples(history.size(), interval);
-            std::optional<std::pair<int, int>> previous;
-            double previous_value = 0.0;
+            std::vector<plot_point> path;
+            const auto draw_path = [&]
+        {   draw_plot_trace(c, path, [&](double value)
+            {   return shade_of(series, value);
+            });
+                path.clear();
+            };
             for (std::size_t k = 0; k < n; ++k)
             {   const auto current = history[history.size() - n + k];
                 if (!current)
-                {   previous.reset();
+                {   draw_path();
                     continue;
                 }
                 const int x = width - 1 - static_cast<int>
                     (std::lround(detail::sample_slots(n - 1 - k, interval)
                                   * (plot_width - 1)
                                   / (detail::window - 1)));
-                const std::pair<int, int> point{x, y(*current)};
-                if (previous)
-                {   const int dx = point.first - previous->first;
-                    const int dy = point.second - previous->second;
-                    const int steps = std::max({std::abs(dx), std::abs(dy), 1});
-                    const auto at = [&](int i)
-                    {   return std::pair
-                        {   previous->first + static_cast<int>
-                            (std::lround(double(dx) * i / steps))
-                        ,   previous->second + static_cast<int>
-                            (std::lround(double(dy) * i / steps))
-                        };
-                    };
-                    for (int i = 0; i < steps; ++i)
-                    {   const auto from = at(i);
-                        const auto to = at(i + 1);
-                        c.DrawPointLine(from.first, from.second,
-                                        to.first, to.second,
-                                        shade_of(series, previous_value
-                                            + (*current - previous_value)
-                                            * (i + 0.5) / steps));
-                    }
-                }
-                else
-                    c.DrawPoint(point.first, point.second, true,
-                                shade_of(series, *current));
-                previous = point;
-                previous_value = *current;
+                path.push_back({double(x), double(y(*current)), *current});
             }
+            draw_path();
         };
         trace(first);
         trace(second);
